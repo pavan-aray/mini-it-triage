@@ -1,6 +1,6 @@
 from typing import Literal
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field, ConfigDict
 
 
@@ -20,3 +20,9 @@ app = FastAPI(title="Mini IT Triage")
 @app.get("/health")
 def health() -> HealthResponse:
     return HealthResponse()
+
+
+@app.post("/v1/tickets")
+
+def create_ticket(ticket: TicketCreate):
+    raise HTTPException(status_code = 501, detail = "Ticket storage pending")
