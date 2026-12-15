@@ -4,6 +4,19 @@ Mini IT Triage is a standalone IT support demo for exploring a service that coul
 
 The first milestone is a ticket API that preserves one ticket when a client retries a request. Later milestones will add semantic search, evidence-backed answers, a JavaScript support console, and a short hosted demonstration.
 
+## Run the starter
+
+From the repository root in PowerShell with Python 3.12 installed:
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+With the server running, open [the health endpoint](http://127.0.0.1:8000/health) or [the API docs](http://127.0.0.1:8000/docs).
+
 ## Behaviors to verify
 
 - The API answers a health request.
