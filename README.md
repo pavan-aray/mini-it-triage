@@ -17,6 +17,8 @@ py -3.12 -m venv .venv
 
 With the server running, open [the health endpoint](http://127.0.0.1:8000/health) or [the API docs](http://127.0.0.1:8000/docs).
 
+The local health check is verified. The [ticket creation lab](docs/ticket-lab.md) defines the first feature to implement and includes checks against local Postgres. See [verification evidence](docs/evidence/README.md) for recorded results.
+
 ## Behaviors to verify
 
 - The API answers a health request.

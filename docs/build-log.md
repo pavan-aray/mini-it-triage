@@ -12,5 +12,11 @@ Defined the intended API behaviors, set the synthetic data boundary, and added i
 ## 02. Serve a health response
 
 - Reproduce with `python -m pip install -r requirements-dev.txt` and `python -m pytest -q` in a Python 3.12 environment. Expect one passing test asserting HTTP `200` and `{"status":"ok"}`.
-- The first test passed and emitted a Starlette warning about legacy `httpx` support. The development requirements now use `httpx2`, the supported TestClient dependency. [Starlette TestClient documentation](https://starlette.dev/testclient/)
+- The first test passed and emitted a Starlette warning about legacy `httpx` support. The development requirements now use `httpx2`, the supported TestClient dependency. A rerun with `python -m pytest -q -W error` passed without warnings. [Starlette TestClient documentation](https://starlette.dev/testclient/)
 - A live loopback smoke check started Uvicorn, made an ordinary HTTP request to `GET /health`, and received `200` with `{"status":"ok"}`. The smoke check shut down the server after the request.
+
+## 03. Prepare the ticket creation lab
+
+- Install `requirements-lab.txt` into the development environment. The exercise starts an isolated local Postgres instance and applies `db/schema.sql`.
+- `python -m pytest -q -W error exercises/ticket_creation_checks.py -k database_enforces` passed. A duplicate key raised PostgreSQL `UniqueViolation`, and the test found exactly one row for that key.
+- The sequential and concurrent API checks both reached FastAPI and failed with HTTP `404` because `POST /v1/tickets` is the implementation exercise. The passing database check proves the uniqueness rule. The API checks will verify how the route handles replay and conflict after it is implemented.
