@@ -3,11 +3,15 @@ from pathlib import Path
 from threading import Barrier
 from uuid import uuid4
 
-import pgserver
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from pytest_postgresql import factories
 
+SCHEMA = Path(__file__).resolve().parents[1] / "db" / "schema.sql"
+
+postgresql_proc = factories.postgresql_proc(load=[SCHEMA])
+postgresql = factories.postgresql("postgresql_proc")
 
 EXAMPLE_TICKET = {
     "summary": "Demo VPN disconnects",
@@ -15,27 +19,17 @@ EXAMPLE_TICKET = {
 }
 
 
-@pytest.fixture(scope="session")
-def database_url(tmp_path_factory):
-    data_dir = tmp_path_factory.mktemp("mini-it-triage-postgres")
-    database = pgserver.get_server(data_dir, cleanup_mode="stop")
-    try:
-        url = database.get_uri()
-        schema = Path(__file__).resolve().parents[1] / "db" / "schema.sql"
-        with psycopg.connect(url) as connection:
-            connection.execute(schema.read_text(encoding="utf-8"))
-        yield url
-    finally:
-        database.cleanup()
+@pytest.fixture
+def database_url(postgresql):
+    info = postgresql.info
+    return f"postgresql://{info.user}@{info.host}:{info.port}/{info.dbname}"
 
 
 @pytest.fixture
 def ticket_app(database_url, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", database_url)
     monkeypatch.setenv("MINI_TRIAGE_API_KEY", "ticket-lab-test-key")
-
     from app.main import app
-
     return app
 
 
@@ -47,7 +41,7 @@ def headers():
 def test_database_enforces_one_row_per_idempotency_key(database_url):
     key = uuid4()
     insert = """
-        INSERT INTO tickets (id, idempotency_key, request_hash, summary, description)
+        INSERT INTO tickets (id, idempotency_key, payload_hash, summary, description)
         VALUES (%s, %s, %s, %s, %s)
     """
     ticket = (uuid4(), key, "demo-fingerprint", "Demo VPN", "Disconnects after wake")
@@ -105,4 +99,4 @@ def test_concurrent_ticket_retries_create_one_row(ticket_app, database_url, head
             (headers["Idempotency-Key"],),
         ).fetchall()
     assert len(rows) == 1
-    assert ticket_ids == {str(rows[0][0])}
+    assert ticket_ids == {str(rows[0][0])}   

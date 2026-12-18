@@ -62,7 +62,6 @@ def create_ticket(
                     content={"id": str(row[0])},
                 )
 
-            # Row already exists — compare hashes
             cur.execute(
                 "SELECT id, payload_hash FROM tickets WHERE idempotency_key = %s",
                 (idempotency_key,),
