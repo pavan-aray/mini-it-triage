@@ -1,6 +1,7 @@
 from typing import Literal
-
-from fastapi import FastAPI, HTTPException
+import os
+from uuid import UUID
+from fastapi import FastAPI, HTTPException, Header
 from pydantic import BaseModel, Field, ConfigDict
 
 
@@ -24,5 +25,13 @@ def health() -> HealthResponse:
 
 @app.post("/v1/tickets")
 
-def create_ticket(ticket: TicketCreate):
+def create_ticket(ticket: TicketCreate,
+                  x_api_key: str | None = Header(None),
+                  idempotency_key: UUID = Header(...),):
+
+    expected_key = os.environ.get("MINI_TRIAGE_API_KEY")
+
+    if not x_api_key or x_api_key != expected_key:
+        raise HTTPException(status_code=401, detail="Invalid or missing API key")
+    
     raise HTTPException(status_code = 501, detail = "Ticket storage pending")
