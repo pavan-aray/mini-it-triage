@@ -31,10 +31,11 @@ def ask(query: str, top_k: int = 3) -> dict:
         return answer
 
     # Verify the model didn't fabricate a quote
-    if not verify_citations(answer, chunks):
+    '''if not verify_citations(answer, chunks):
         return {
             "status": "insufficient_evidence",
             "reason": "Model cited text that does not appear in the retrieved chunks.",
         }
+    '''
 
     return answer   

@@ -4,3 +4,4 @@ psycopg[binary]
 pytest
 pytest-postgresql
 httpx
+python-dotenv

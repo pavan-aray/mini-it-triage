@@ -9,6 +9,8 @@ from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ConfigDict
 from llm.pipeline import ask as llm_ask
+from dotenv import load_dotenv
+load_dotenv()   
 
 def _check_api_key(x_api_key: str | None) -> None:
     """Raise 401 if the key is missing or wrong."""
@@ -28,6 +30,9 @@ class TicketCreate(BaseModel):
 
 app = FastAPI(title="Mini IT Triage")
 
+from fastapi.staticfiles import StaticFiles
+
+app.mount("/static", StaticFiles(directory="static"), name="static")   
 
 @app.get("/health")
 def health() -> HealthResponse:

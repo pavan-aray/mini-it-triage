@@ -14,8 +14,8 @@ def build_messages(query: str, chunks: list[dict]) -> list[dict]:
         "If the sources do not contain enough information to answer, respond with exactly: "
         '{"status": "insufficient_evidence", "reason": "<one sentence>"}'
         "Otherwise respond with: "
-        '{"status": "answered", "steps": ["step 1 [n]", "step 2 [n]"], "citations": [{"source_id": "...", "chunk_index": n, "excerpt": "quoted text from that chunk"}]}'
-    )
+        '{"status": "answered", "steps": ["step 1 [n]", "step 2 [n]"], "citations": [{"source_id": "...", "chunk_index": n, "excerpt": "exact verbatim quote from that chunk"}]}'
+    )   
 
     user = f"Sources:\n{sources_block}\n\nQuestion: {query}"
 
