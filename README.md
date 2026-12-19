@@ -40,10 +40,13 @@ $result = Invoke-RestMethod -Method Post `
 $result | ConvertTo-Json -Depth 10
 ```
 
-> My VPN drops after sleep
+> how do i reset my password
 
-```text
-Paste the actual JSON response from the command above here.
+```
+Step 1: Find the 'Forgot password' link on the login page.
+Step 2: Click on the link and follow the instructions to receive a 15-minute token via email.
+Step 3: Use the token to reset your password.
+Source: ...#1 — "To reset a forgotten password, use the 'Forgot password' link which sends a 15-minute token to your registered email."
 ```
 
 An `answered` response includes steps and citations with a source ID, chunk index, and excerpt. An `insufficient_evidence` response includes a reason. Citations in this version come from the model. The citation verification helper is currently disabled in the answer pipeline.
