@@ -1,29 +1,82 @@
 # Mini IT Triage
 
-Mini IT Triage is a standalone IT support demo for exploring a service that could be called by multiple clients. It uses fictional support articles, questions, and tickets. The project uses only personal development resources and synthetic data.
+Mini IT Triage is a local help-desk demo built with FastAPI, Ollama, and PostgreSQL. Ask a question about a synthetic knowledge base, review the model's troubleshooting steps and source excerpts, and create a follow-up ticket. The browser and API use the same backend.
 
-The first milestone is a ticket API that preserves one ticket when a client retries a request. Later milestones will add semantic search, evidence-backed answers, a JavaScript support console, and a short hosted demonstration.
+## Run locally
 
-## Run the starter
-
-From the repository root in PowerShell with Python 3.12 installed:
+You’ll need Python 3.12, Ollama, and PostgreSQL with `psql` and `createdb` available. Start the Ollama desktop app or run `ollama serve` in a separate terminal. Then run these commands in PowerShell from the repository root.
 
 ```powershell
 py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
-.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt requests
+ollama pull nomic-embed-text
+ollama pull llama3.2
+```
+
+The app uses Ollama on port `11434`. The extra `requests` install supplies the HTTP client used by the Ollama modules.
+
+Create the local database once and apply the ticket schema. Replace `YOUR_PASSWORD` with your local PostgreSQL password.
+
+```powershell
+createdb -h 127.0.0.1 -U postgres mini_it_triage
+$env:DATABASE_URL = 'postgresql://postgres:YOUR_PASSWORD@127.0.0.1:5432/mini_it_triage'
+$env:MINI_TRIAGE_API_KEY = 'demo-dottie-key-123'
+psql "$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f db/schema.sql
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-With the server running, open [the health endpoint](http://127.0.0.1:8000/health) or [the API docs](http://127.0.0.1:8000/docs).
+Open the [browser demo](http://127.0.0.1:8000/static/index.html) or [Swagger UI](http://127.0.0.1:8000/docs). The browser demo uses the bundled example key shown above. Use synthetic questions and tickets.
 
-The local health check is verified. The [ticket creation lab](docs/ticket-lab.md) defines the first feature to implement and includes checks against local Postgres. See [verification evidence](docs/evidence/README.md) for recorded results.
+## Model answer
 
-## Behaviors to verify
+In a second PowerShell window, ask the same VPN question used by the retrieval demo. The final command prints the response in a format you can paste below.
 
-- The API answers a health request.
-- A valid ticket request creates one persistent ticket. Retrying the same request returns the same ticket ID, including when requests overlap.
-- The service returns cited steps when the knowledge base supports them and abstains when it lacks evidence.
-- A browser client and an API client can use the same service. Ticket state survives an application restart.
+```powershell
+$result = Invoke-RestMethod -Method Post `
+  -Uri 'http://127.0.0.1:8000/v1/ask' `
+  -Headers @{ 'X-API-Key' = 'demo-dottie-key-123' } `
+  -ContentType 'application/json' `
+  -Body (@{ question = 'My VPN drops after sleep' } | ConvertTo-Json)
+$result | ConvertTo-Json -Depth 10
+```
 
-See the [build log](docs/build-log.md) for implementation notes, commands, and measured results.
+> My VPN drops after sleep
+
+```text
+Paste the actual JSON response from the command above here.
+```
+
+An `answered` response includes steps and citations with a source ID, chunk index, and excerpt. An `insufficient_evidence` response includes a reason. Citations in this version come from the model. The citation verification helper is currently disabled in the answer pipeline.
+
+## API
+
+Send `X-API-Key` on each `/v1` request. For ticket creation, also send a UUID as the `Idempotency-Key` header.
+
+| Method and path | Request and result |
+| --- | --- |
+| `GET /health` | Public service check. Returns `200` with `{"status":"ok"}`. |
+| `POST /v1/ask` | Accepts `{"question":"..."}` and returns a structured answer or an abstention. |
+| `POST /v1/tickets` | Accepts `{"summary":"...","description":"..."}`. Returns `201` with a new ticket ID, `200` with the original ID for an identical replay, or `409` if the payload changes under the same key. |
+| `GET /v1/tickets/{ticket_id}` | Returns the saved ticket ID, summary, and description. An unknown ID returns `404`. |
+
+To see idempotency in the browser, create a ticket and select **Retry (same key)**. The retry reuses the original key. PostgreSQL's unique constraint and an atomic insert keep the ticket to one row, even when requests overlap.
+
+## How retrieval works
+
+The app splits the [synthetic support articles](retrieval/articles.py) into chunks and stores their embeddings and source metadata in a [JSON index](retrieval/index.json) included in the repo. Each question is embedded with `nomic-embed-text`, ranked by cosine similarity, and checked against a minimum score of `0.55`. On a strong match, the top three chunks become context for `llama3.2`.
+
+Run `.\.venv\Scripts\python.exe -m retrieval.cli` to print the ranked matches for the demo question. After editing an article, run this command to rebuild the index.
+
+```powershell
+.\.venv\Scripts\python.exe -c "from retrieval.articles import ARTICLES; from retrieval.pipeline import build_index; build_index(ARTICLES)"
+```
+
+The index builder uses content hashes to re-embed changed articles and reuse unchanged chunks.
+
+## Run the checks
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q tests/test_health.py exercises/ticket_creation_checks.py
+```
+
+The ticket checks use a temporary PostgreSQL server and cover the unique key, sequential replay, changed-payload conflict, and concurrent retries. See the [build log](docs/build-log.md) for recorded results and the [ticket lab](docs/ticket-lab.md) for the implementation walkthrough.
