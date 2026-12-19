@@ -82,3 +82,32 @@ def create_ticket(
                 status_code=200,
                 content={"id": str(existing_id)},
             )   
+
+
+class TicketRead(BaseModel):
+    id: UUID
+    summary: str
+    description: str
+
+
+@app.get("/v1/tickets/{ticket_id}")
+def get_ticket(
+    ticket_id: UUID,
+    x_api_key: str | None = Header(None),
+) -> TicketRead:
+    expected_key = os.environ.get("MINI_TRIAGE_API_KEY")
+    if not x_api_key or x_api_key != expected_key:
+        raise HTTPException(status_code=401, detail="Invalid or missing API key")
+
+    database_url = os.environ["DATABASE_URL"]
+
+    with psycopg.connect(database_url) as conn:
+        row = conn.execute(
+            "SELECT id, summary, description FROM tickets WHERE id = %s",
+            (ticket_id,),
+        ).fetchone()
+
+    if row is None:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+
+    return TicketRead(id=row[0], summary=row[1], description=row[2])   
