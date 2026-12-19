@@ -2,7 +2,7 @@ from typing import Literal
 import hashlib
 import json
 import os
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import psycopg
 from fastapi import FastAPI, Header, HTTPException
@@ -21,7 +21,6 @@ class TicketCreate(BaseModel):
 
 
 app = FastAPI(title="Mini IT Triage")
-DATABASE_URL = os.environ["DATABASE_URL"]
 
 
 @app.get("/health")
@@ -39,20 +38,22 @@ def create_ticket(
     if not x_api_key or x_api_key != expected_key:
         raise HTTPException(status_code=401, detail="Invalid or missing API key")
 
-    payload_hash = hashlib.sha256(
+    request_hash = hashlib.sha256(
         json.dumps(ticket.model_dump(), sort_keys=True).encode()
     ).hexdigest()
 
-    with psycopg.connect(DATABASE_URL) as conn:
+    database_url = os.environ["DATABASE_URL"]
+
+    with psycopg.connect(database_url) as conn:
         with conn.cursor() as cur:
             cur.execute(
                 """
-                INSERT INTO tickets (idempotency_key, summary, description, payload_hash)
-                VALUES (%s, %s, %s, %s)
+                INSERT INTO tickets (id, idempotency_key, request_hash, summary, description)
+                VALUES (%s, %s, %s, %s, %s)
                 ON CONFLICT (idempotency_key) DO NOTHING
                 RETURNING id
                 """,
-                (idempotency_key, ticket.summary, ticket.description, payload_hash),
+                (uuid4(), idempotency_key, request_hash, ticket.summary, ticket.description),
             )
             row = cur.fetchone()
 
@@ -63,7 +64,7 @@ def create_ticket(
                 )
 
             cur.execute(
-                "SELECT id, payload_hash FROM tickets WHERE idempotency_key = %s",
+                "SELECT id, request_hash FROM tickets WHERE idempotency_key = %s",
                 (idempotency_key,),
             )
             existing = cur.fetchone()
@@ -71,7 +72,7 @@ def create_ticket(
                 raise HTTPException(status_code=500, detail="Row vanished mid-transaction")
             existing_id, existing_hash = existing
 
-            if existing_hash != payload_hash:
+            if existing_hash != request_hash:
                 raise HTTPException(
                     status_code=409,
                     detail="Idempotency key reused with a different payload",

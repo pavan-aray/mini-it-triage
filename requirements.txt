@@ -1,2 +1,6 @@
 fastapi==0.168.1
 uvicorn==0.57.0
+psycopg[binary]
+pytest
+pytest-postgresql
+httpx

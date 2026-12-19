@@ -20,3 +20,11 @@ Defined the intended API behaviors, set the synthetic data boundary, and added i
 - Install `requirements-lab.txt` into the development environment. The exercise starts an isolated local Postgres instance and applies `db/schema.sql`.
 - `python -m pytest -q -W error exercises/ticket_creation_checks.py -k database_enforces` passed. A duplicate key raised PostgreSQL `UniqueViolation`, and the test found exactly one row for that key.
 - The sequential and concurrent API checks both reached FastAPI and failed with HTTP `404` because `POST /v1/tickets` is the implementation exercise. The passing database check proves the uniqueness rule. The API checks will verify how the route handles replay and conflict after it is implemented.
+
+## 04. Implement ticket creation
+
+- Reproduce with `.\.venv\Scripts\python.exe -m pytest -q tests/test_health.py exercises/ticket_creation_checks.py`. Expected 4 passing checks (1 health + 3 ticket-creation).
+- The first run failed with `KeyError: 'DATABASE_URL'` on import. Moved the env var read inside the handler and added `psycopg[binary]` to `requirements.txt`.
+- The second run failed with `ModuleNotFoundError: No module named 'pytest_postgresql'`. Deleted `exercises/pgserver.py`, which shadowed the real package.
+- The third run failed with `UndefinedColumn: column "request_hash"`. Renamed the column in `db/schema.sql` to match the app and tests.
+- A rerun produced 4 passed in 13.13s. The sequential retry returned 200 with the original ID, the conflicting payload returned 409, and the concurrent test confirmed exactly one row.   

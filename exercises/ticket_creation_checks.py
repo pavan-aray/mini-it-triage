@@ -41,7 +41,7 @@ def headers():
 def test_database_enforces_one_row_per_idempotency_key(database_url):
     key = uuid4()
     insert = """
-        INSERT INTO tickets (id, idempotency_key, payload_hash, summary, description)
+        INSERT INTO tickets (id, idempotency_key, request_hash, summary, description)
         VALUES (%s, %s, %s, %s, %s)
     """
     ticket = (uuid4(), key, "demo-fingerprint", "Demo VPN", "Disconnects after wake")
