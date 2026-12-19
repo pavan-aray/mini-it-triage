@@ -8,7 +8,13 @@ import psycopg
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ConfigDict
+from llm.pipeline import ask as llm_ask
 
+def _check_api_key(x_api_key: str | None) -> None:
+    """Raise 401 if the key is missing or wrong."""
+    expected = os.environ.get("MINI_TRIAGE_API_KEY")
+    if not x_api_key or x_api_key != expected:
+        raise HTTPException(status_code=401, detail="Invalid or missing API key")   
 
 class HealthResponse(BaseModel):
     status: Literal["ok"] = "ok"
@@ -111,3 +117,35 @@ def get_ticket(
         raise HTTPException(status_code=404, detail="Ticket not found")
 
     return TicketRead(id=row[0], summary=row[1], description=row[2])   
+
+
+class AskRequest(BaseModel):
+    question: str = Field(min_length=1)
+
+
+class Citation(BaseModel):
+    source_id: str
+    chunk_index: int
+    excerpt: str
+
+
+class AskResponse(BaseModel):
+    status: str
+    steps: list[str] | None = None
+    citations: list[Citation] | None = None
+    reason: str | None = None
+
+
+@app.post("/v1/ask")
+def ask_endpoint(req: AskRequest, x_api_key: str | None = Header(None)) -> AskResponse:
+    _check_api_key(x_api_key)
+    result = llm_ask(req.question)
+
+    if result["status"] == "insufficient_evidence":
+        return AskResponse(status="insufficient_evidence", reason=result["reason"])
+
+    return AskResponse(
+        status="answered",
+        steps=result["steps"],
+        citations=[Citation(**c) for c in result["citations"]],
+    )   
