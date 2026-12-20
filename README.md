@@ -49,7 +49,7 @@ Step 3: Use the token to reset your password.
 Source: ...#1 — "To reset a forgotten password, use the 'Forgot password' link which sends a 15-minute token to your registered email."
 ```
 
-An `answered` response includes steps and citations with a source ID, chunk index, and excerpt. An `insufficient_evidence` response includes a reason. Citations in this version come from the model. The citation verification helper is currently disabled in the answer pipeline.
+An `answered` response includes steps and citations with a source ID, chunk index, and excerpt. An `insufficient_evidence` response includes a reason. Each step must reference a numbered source with a nonempty, verbatim quote from that exact source and chunk. Failed verification returns an abstention. A genuine quote alone cannot prove that a step follows from it. Ollama connection failures return HTTP 503.
 
 ## API
 
@@ -74,7 +74,7 @@ Run `.\.venv\Scripts\python.exe -m retrieval.cli` to print the ranked matches fo
 .\.venv\Scripts\python.exe -c "from retrieval.articles import ARTICLES; from retrieval.pipeline import build_index; build_index(ARTICLES)"
 ```
 
-The index builder uses content hashes to re-embed changed articles and reuse unchanged chunks.
+The index builder checks hashes and chunk text, reuses unchanged sources and removes deleted articles. Run the CLI once to refresh the original index after the punctuation fix.
 
 ## Run the checks
 

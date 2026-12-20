@@ -2,14 +2,15 @@ from retrieval.config import CHUNK_SIZE
 
 
 def split_sentences(text: str) -> list[str]:
-    """Split on '. ' boundaries. Naive but fine for controlled articles."""
-    sentences = text.split(". ")
+    """Keep terminal punctuation for verbatim citations."""
+    sentences = text.replace(". ", ".\n").split("\n")
     result = []
     for sentence in sentences:
         sentence = sentence.strip()
         if sentence:
             result.append(sentence)
-    return result   
+    return result
+
 
 def chunk_text(text: str, chunk_size: int = CHUNK_SIZE) -> list[str]:
     """Return a list of chunks, each `chunk_size` sentences long."""
@@ -21,4 +22,4 @@ def chunk_text(text: str, chunk_size: int = CHUNK_SIZE) -> list[str]:
         chunk = " ".join(chunk_sentences)
         chunks.append(chunk)
         i += chunk_size
-    return chunks    
+    return chunks

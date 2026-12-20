@@ -5,18 +5,22 @@ import os
 from uuid import UUID, uuid4
 
 import psycopg
+import requests
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ConfigDict
 from llm.pipeline import ask as llm_ask
 from dotenv import load_dotenv
-load_dotenv()   
+
+load_dotenv()
+
 
 def _check_api_key(x_api_key: str | None) -> None:
     """Raise 401 if the key is missing or wrong."""
     expected = os.environ.get("MINI_TRIAGE_API_KEY")
     if not x_api_key or x_api_key != expected:
-        raise HTTPException(status_code=401, detail="Invalid or missing API key")   
+        raise HTTPException(status_code=401, detail="Invalid or missing API key")
+
 
 class HealthResponse(BaseModel):
     status: Literal["ok"] = "ok"
@@ -32,7 +36,8 @@ app = FastAPI(title="Mini IT Triage")
 
 from fastapi.staticfiles import StaticFiles
 
-app.mount("/static", StaticFiles(directory="static"), name="static")   
+app.mount("/static", StaticFiles(directory="static"), name="static")
+
 
 @app.get("/health")
 def health() -> HealthResponse:
@@ -64,7 +69,13 @@ def create_ticket(
                 ON CONFLICT (idempotency_key) DO NOTHING
                 RETURNING id
                 """,
-                (uuid4(), idempotency_key, request_hash, ticket.summary, ticket.description),
+                (
+                    uuid4(),
+                    idempotency_key,
+                    request_hash,
+                    ticket.summary,
+                    ticket.description,
+                ),
             )
             row = cur.fetchone()
 
@@ -80,7 +91,9 @@ def create_ticket(
             )
             existing = cur.fetchone()
             if existing is None:
-                raise HTTPException(status_code=500, detail="Row vanished mid-transaction")
+                raise HTTPException(
+                    status_code=500, detail="Row vanished mid-transaction"
+                )
             existing_id, existing_hash = existing
 
             if existing_hash != request_hash:
@@ -92,7 +105,7 @@ def create_ticket(
             return JSONResponse(
                 status_code=200,
                 content={"id": str(existing_id)},
-            )   
+            )
 
 
 class TicketRead(BaseModel):
@@ -121,7 +134,7 @@ def get_ticket(
     if row is None:
         raise HTTPException(status_code=404, detail="Ticket not found")
 
-    return TicketRead(id=row[0], summary=row[1], description=row[2])   
+    return TicketRead(id=row[0], summary=row[1], description=row[2])
 
 
 class AskRequest(BaseModel):
@@ -144,7 +157,10 @@ class AskResponse(BaseModel):
 @app.post("/v1/ask")
 def ask_endpoint(req: AskRequest, x_api_key: str | None = Header(None)) -> AskResponse:
     _check_api_key(x_api_key)
-    result = llm_ask(req.question)
+    try:
+        result = llm_ask(req.question)
+    except requests.RequestException as exc:
+        raise HTTPException(503, "Ollama is unavailable") from exc
 
     if result["status"] == "insufficient_evidence":
         return AskResponse(status="insufficient_evidence", reason=result["reason"])
@@ -153,4 +169,4 @@ def ask_endpoint(req: AskRequest, x_api_key: str | None = Header(None)) -> AskRe
         status="answered",
         steps=result["steps"],
         citations=[Citation(**c) for c in result["citations"]],
-    )   
+    )

@@ -27,4 +27,48 @@ Defined the intended API behaviors, set the synthetic data boundary, and added i
 - The first run failed with `KeyError: 'DATABASE_URL'` on import. Moved the env var read inside the handler and added `psycopg[binary]` to `requirements.txt`.
 - The second run failed with `ModuleNotFoundError: No module named 'pytest_postgresql'`. Deleted `exercises/pgserver.py`, which shadowed the real package.
 - The third run failed with `UndefinedColumn: column "request_hash"`. Renamed the column in `db/schema.sql` to match the app and tests.
-- A rerun produced 4 passed in 13.13s. The sequential retry returned 200 with the original ID, the conflicting payload returned 409, and the concurrent test confirmed exactly one row.   
+- A rerun produced 4 passed in 13.13s. The sequential retry returned 200 with the original ID, the conflicting payload returned 409, and the concurrent test confirmed exactly one row.
+
+## Task 05 — Ticket lookup, retrieval, generation and browser
+
+### Problem
+
+The ticket creation API needed a way to look up a ticket and help an employee before filing one.
+
+### Implementation
+
+The lookup reads a ticket by UUID. The knowledge pipeline splits three articles, embeds them with Ollama and ranks chunks by cosine similarity. The browser calls the answer and ticket endpoints.
+
+### Why I chose this approach
+
+A small JSON index makes the evidence inspectable. PostgreSQL handles ticket state and uniqueness across processes.
+
+### Tests and observed results
+
+Retrospective review of commit `8278a71` found eight indexed chunks with 768-dimensional vectors. The README recorded a password-reset example. There was no recorded full browser or live model regression run.
+
+### Limitations and trade-offs
+
+Verification was disabled, deleted sources could survive an index refresh, and the browser mislabelled failed requests as replays.
+
+## Task 06 — Reliable RAG
+
+### Problem
+
+Empty retrieval could crash. Partial word matches accepted changed expiry times. Old articles could remain searchable after deletion.
+
+### Implementation
+
+The pipeline skips generation on empty or weak matches. It checks every quote against the named chunk and every step marker against a verified source. Invalid output abstains and Ollama transport failures return 503. Index refresh compares article hashes and chunk text, drops deleted sources and publishes the complete file atomically.
+
+### Why I chose this approach
+
+A one-digit change can alter a policy. Exact matching rejects that change, and keeping sentence punctuation makes extracts easier to check. Refreshing the complete snapshot also handles deletion-only changes.
+
+### Tests and observed results
+
+Fixed test patch targets and isolated the index under a temporary directory. Ran `python -m pytest -q tests retrieval exercises/ticket_creation_checks.py` with PostgreSQL 16.2 over TCP and mocked Ollama. All 34 passed, including the changed-token, missing quote, empty retrieval, deleted article and timeout cases. Local PostgreSQL required `--postgresql-postgres-options="-c unix_socket_directories=''" ` because this workspace blocks Unix sockets.
+
+### Limitations and trade-offs
+
+Exact quotes do not establish that every claim follows from the quote. Strict punctuation and step markers can reject useful answers. Refresh the bundled index with Ollama to pick up punctuation changes. Only one index writer is assumed.

@@ -1,32 +1,42 @@
+import re
+
+
 def verify_citations(answer: dict, chunks: list[dict]) -> bool:
-    if answer.get("status") != "answered":
-        return True
+    """Require exact quotes and resolve step markers against the numbered prompt."""
+    if not isinstance(answer, dict) or answer.get("status") != "answered":
+        return False
 
-    chunk_lookup = {(c["source_id"], c["chunk_index"]): c["text"].lower() for c in chunks}
+    citations = answer.get("citations")
+    steps = answer.get("steps")
+    if not isinstance(citations, list) or not citations:
+        return False
+    if not isinstance(steps, list) or not steps:
+        return False
 
-    for cit in answer.get("citations", []):
-        key = (cit["source_id"], cit["chunk_index"])
-        chunk_text = chunk_lookup.get(key)
-        if chunk_text is None:
+    sources = {
+        (chunk["source_id"], chunk["chunk_index"]): (str(i), chunk["text"])
+        for i, chunk in enumerate(chunks, 1)
+    }
+    verified = set()
+    for citation in citations:
+        if not isinstance(citation, dict):
             return False
-
-        excerpt = cit["excerpt"].lower()
-        # Fast path: exact substring
-        if excerpt in chunk_text:
-            continue
-
-        # Fallback: ≥80% of words appear in order
-        words = excerpt.split()
-        if len(words) < 3:
-            return False  # too short to be meaningful
-        found = 0
-        pos = 0
-        for w in words:
-            idx = chunk_text.find(w, pos)
-            if idx != -1:
-                found += 1
-                pos = idx + len(w)
-        if found / len(words) < 0.8:
+        source = citation.get("source_id")
+        index = citation.get("chunk_index")
+        excerpt = citation.get("excerpt")
+        if not isinstance(source, str) or type(index) is not int:
             return False
+        if not isinstance(excerpt, str) or not excerpt.strip():
+            return False
+        match = sources.get((source, index))
+        if match is None or excerpt not in match[1]:
+            return False
+        verified.add(match[0])
 
-    return True   
+    for step in steps:
+        if not isinstance(step, str) or not step.strip():
+            return False
+        markers = set(re.findall(r"\[(\d+)\]", step))
+        if not markers or not markers <= verified:
+            return False
+    return True
