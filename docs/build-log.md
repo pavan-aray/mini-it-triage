@@ -72,3 +72,25 @@ Fixed test patch targets and isolated the index under a temporary directory. Ran
 ### Limitations and trade-offs
 
 Exact quotes do not establish that every claim follows from the quote. Strict punctuation and step markers can reject useful answers. Refresh the bundled index with Ollama to pick up punctuation changes. Only one index writer is assumed.
+
+## Task 07 — Evaluation and calibration
+
+### Problem
+
+A plausible answer in a demo cannot show how often the assistant misses evidence, invents facts or declines questions it could answer.
+
+### Implementation
+
+The evaluator runs 6 direct, 6 paraphrased, 5 unsupported and 3 injection cases. Eight separate queries exercise the retrieval threshold. Each case records ranked chunks, scores, the response or error, latency and review evidence.
+
+### Why I chose this approach
+
+Comparing Hit@3, correctness and supported success exposes a system that retrieves well but often declines to answer. The separate calibration set keeps test questions out of threshold selection.
+
+### Tests and observed results
+
+The live run recorded 20 connection errors plus eight calibration failures because no Ollama server was available. The offline word-coverage comparison had 12/12 hits, 7/7 correct extracts on assistant review, 7/7 valid citations and 8/8 correct abstentions. It missed five paraphrases. Thresholds 0.55 and 0.65 tied on the offline calibration set. The [evaluation guide](../evaluation/README.md) gives the commands and failure analysis.
+
+### Limitations and trade-offs
+
+Live model quality, human review and semantic threshold calibration remain open. Word coverage uses a different score scale. Keep the current semantic threshold pending a live comparison.

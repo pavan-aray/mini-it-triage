@@ -1,0 +1,10 @@
+[
+  {"id":"C1","question":"What should I check for Access Denied at the SSO portal?","target":"account-setup#0"},
+  {"id":"C2","question":"What should I do if the VPN problem persists after changing preferences?","target":"vpn-guide#1"},
+  {"id":"C3","question":"How do I connect a network printer at its IP address?","target":"printer-setup#0"},
+  {"id":"C4","question":"How much clock drift will cause failures for an authenticator code?","target":"account-setup#1"},
+  {"id":"C5","question":"What is the vacation carryover limit?","target":null},
+  {"id":"C6","question":"How much does a replacement printer cost?","target":null},
+  {"id":"C7","question":"How many failed SSO attempts trigger a lockout?","target":null},
+  {"id":"C8","question":"Where can I download the VPN client for Linux?","target":null}
+]

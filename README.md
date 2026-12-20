@@ -83,3 +83,7 @@ The index builder checks hashes and chunk text, reuses unchanged sources and rem
 ```
 
 The ticket checks use a temporary PostgreSQL server and cover the unique key, sequential replay, changed-payload conflict, and concurrent retries. See the [build log](docs/build-log.md) for recorded results and the [ticket lab](docs/ticket-lab.md) for the implementation walkthrough.
+
+## Evaluate answer quality
+
+See the [evaluation guide](evaluation/README.md) for the 20-case benchmark, separate calibration set, scoring rubric and recorded failures. Run `python -m evaluation.evaluate` with Ollama, then `python -m evaluation.evaluate --review` to grade returned answers.
