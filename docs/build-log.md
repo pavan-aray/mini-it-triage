@@ -27,4 +27,92 @@ Defined the intended API behaviors, set the synthetic data boundary, and added i
 - The first run failed with `KeyError: 'DATABASE_URL'` on import. Moved the env var read inside the handler and added `psycopg[binary]` to `requirements.txt`.
 - The second run failed with `ModuleNotFoundError: No module named 'pytest_postgresql'`. Deleted `exercises/pgserver.py`, which shadowed the real package.
 - The third run failed with `UndefinedColumn: column "request_hash"`. Renamed the column in `db/schema.sql` to match the app and tests.
-- A rerun produced 4 passed in 13.13s. The sequential retry returned 200 with the original ID, the conflicting payload returned 409, and the concurrent test confirmed exactly one row.   
+- A rerun produced 4 passed in 13.13s. The sequential retry returned 200 with the original ID, the conflicting payload returned 409, and the concurrent test confirmed exactly one row.
+
+## Task 05 — Ticket lookup, retrieval, generation and browser
+
+### Problem
+
+The ticket creation API needed a way to look up a ticket and help an employee before filing one.
+
+### Implementation
+
+The lookup reads a ticket by UUID. The knowledge pipeline splits three articles, embeds them with Ollama and ranks chunks by cosine similarity. The browser calls the answer and ticket endpoints.
+
+### Why I chose this approach
+
+A small JSON index makes the evidence inspectable. PostgreSQL handles ticket state and uniqueness across processes.
+
+### Tests and observed results
+
+Retrospective review of commit `8278a71` found eight indexed chunks with 768-dimensional vectors. The README recorded a password-reset example. There was no recorded full browser or live model regression run.
+
+### Limitations and trade-offs
+
+Verification was disabled, deleted sources could survive an index refresh, and the browser mislabelled failed requests as replays.
+
+## Task 06 — Reliable RAG
+
+### Problem
+
+Empty retrieval could crash. Partial word matches accepted changed expiry times. Old articles could remain searchable after deletion.
+
+### Implementation
+
+The pipeline skips generation on empty or weak matches. It checks every quote against the named chunk and every step marker against a verified source. Invalid output abstains and Ollama transport failures return 503. Index refresh compares article hashes and chunk text, drops deleted sources and publishes the complete file atomically.
+
+### Why I chose this approach
+
+A one-digit change can alter a policy. Exact matching rejects that change, and keeping sentence punctuation makes extracts easier to check. Refreshing the complete snapshot also handles deletion-only changes.
+
+### Tests and observed results
+
+Fixed test patch targets and isolated the index under a temporary directory. Ran `python -m pytest -q tests retrieval exercises/ticket_creation_checks.py` with PostgreSQL 16.2 over TCP and mocked Ollama. All 34 passed, including the changed-token, missing quote, empty retrieval, deleted article and timeout cases. Local PostgreSQL required `--postgresql-postgres-options="-c unix_socket_directories=''" ` because this workspace blocks Unix sockets.
+
+### Limitations and trade-offs
+
+Exact quotes do not establish that every claim follows from the quote. Strict punctuation and step markers can reject useful answers. Refresh the bundled index with Ollama to pick up punctuation changes. Only one index writer is assumed.
+
+## Task 07 — Evaluation and calibration
+
+### Problem
+
+A plausible answer in a demo cannot show how often the assistant misses evidence, invents facts or declines questions it could answer.
+
+### Implementation
+
+The evaluator runs 6 direct, 6 paraphrased, 5 unsupported and 3 injection cases. Eight separate queries exercise the retrieval threshold. Each case records ranked chunks, scores, the response or error, latency and review evidence.
+
+### Why I chose this approach
+
+Comparing Hit@3, correctness and supported success exposes a system that retrieves well but often declines to answer. The separate calibration set keeps test questions out of threshold selection.
+
+### Tests and observed results
+
+The live run recorded 20 connection errors plus eight calibration failures because no Ollama server was available. The offline word-coverage comparison had 12/12 hits, 7/7 correct extracts on assistant review, 7/7 valid citations and 8/8 correct abstentions. It missed five paraphrases. Thresholds 0.55 and 0.65 tied on the offline calibration set. The [evaluation guide](../evaluation/README.md) gives the commands and failure analysis.
+
+### Limitations and trade-offs
+
+Live model quality, human review and semantic threshold calibration remain open. Word coverage uses a different score scale. Keep the current semantic threshold pending a live comparison.
+
+## Task 08 — Ticket escalation and browser fixes
+
+### Problem
+
+Two employees could escalate the same ticket at once. The browser embedded a shared key, rendered generated HTML and reported failed ticket requests as successful retries.
+
+### Implementation
+
+Added an upgrade script, urgency fields, status and an authenticated escalation endpoint. The browser accepts a key for the current page, renders text through DOM nodes and displays explicit HTTP errors. A retry keeps its original creation key even after a lost response.
+
+### Why I chose this approach
+
+A transaction locks one ticket while checking its state. A second request sees the first committed timestamp. An identical reason returns the original record, while a conflicting reason returns 409 without overwriting it.
+
+### Tests and observed results
+
+The Python suite passed 44 checks against temporary PostgreSQL. A test trigger counted exactly one update in both races. A pre-existing row survived two migration runs. Five checks passed with `node --test tests/client.test.cjs`, covering 401, 409, 500, replay, escalation and literal rendering of markup.
+
+### Limitations and trade-offs
+
+Tests use a simulated DOM. A connected browser was unavailable for interactive verification. A shared API key does not identify individual employees. Ticket closure is a stored state with no new close endpoint.

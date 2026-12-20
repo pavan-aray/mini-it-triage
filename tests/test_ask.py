@@ -1,25 +1,16 @@
-import json
 from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
 
-from retrieval import config as retrieval_config
-from retrieval.pipeline import build_index
-from retrieval.articles import ARTICLES
+from app.main import app
+from llm.pipeline import ask
+import requests
 
 
 @pytest.fixture
-def ask_app(tmp_path, monkeypatch):
-    monkeypatch.setenv("DATABASE_URL", "postgresql://fake")
+def ask_app(monkeypatch):
     monkeypatch.setenv("MINI_TRIAGE_API_KEY", "ask-test-key")
-    retrieval_config.INDEX_PATH = str(tmp_path / "index.json")
-
-    # Build a real index (mock Ollama embed)
-    with patch("retrieval.embedding.embed_texts", return_value=[[0.5] * 384] * 9):
-        build_index(ARTICLES)
-
-    from app.main import app
     return app
 
 
@@ -107,4 +98,91 @@ def test_ask_rejects_fabricated_citation(ask_app):
                 )
 
     assert resp.status_code == 200
-    assert resp.json()["status"] == "insufficient_evidence"   
+    assert resp.json()["status"] == "insufficient_evidence"
+
+
+CHUNK = {
+    "source_id": "account-setup",
+    "chunk_index": 2,
+    "text": "Use the link which sends a 15-minute token to your registered email.",
+    "score": 0.8,
+}
+QUOTE = {
+    "source_id": "account-setup",
+    "chunk_index": 2,
+    "excerpt": "sends a 15-minute token to your registered email",
+}
+
+
+@pytest.mark.parametrize("chunks", [[], [{**CHUNK, "score": 0.54}]])
+def test_empty_or_weak_skips_chat(chunks):
+    with (
+        patch("llm.pipeline.retrieve", return_value=chunks),
+        patch("llm.pipeline.chat") as chat,
+    ):
+        assert ask("reset")["status"] == "insufficient_evidence"
+        chat.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "citations",
+    [
+        None,
+        [],
+        [{}],
+        [None],
+        [{**QUOTE, "excerpt": ""}],
+        [{**QUOTE, "excerpt": " "}],
+        [{**QUOTE, "chunk_index": 1}],
+        [{**QUOTE, "source_id": "printer-setup"}],
+        [{**QUOTE, "excerpt": QUOTE["excerpt"].replace("15", "90")}],
+        [QUOTE, {**QUOTE, "excerpt": "SENDS"}],
+    ],
+)
+def test_invalid_citation_abstains(citations):
+    answer = {"status": "answered", "steps": ["Reset [1]"]}
+    if citations is not None:
+        answer["citations"] = citations
+    with (
+        patch("llm.pipeline.retrieve", return_value=[CHUNK]),
+        patch("llm.pipeline.chat", return_value=answer),
+    ):
+        assert ask("reset")["status"] == "insufficient_evidence"
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        None,
+        [],
+        {},
+        {"status": "insufficient_evidence"},
+        {"status": "answered", "steps": ["Reset [2]"], "citations": [QUOTE]},
+    ],
+)
+def test_invalid_or_abstaining_answer(answer):
+    with (
+        patch("llm.pipeline.retrieve", return_value=[CHUNK]),
+        patch("llm.pipeline.chat", return_value=answer),
+    ):
+        assert ask("reset")["status"] == "insufficient_evidence"
+
+
+@pytest.mark.parametrize(
+    "stage", ["retrieval.pipeline.embed_query", "llm.pipeline.chat"]
+)
+def test_ollama_unavailable(ask_app, stage):
+    with (
+        patch(
+            "retrieval.pipeline.load_index", return_value=[{**CHUNK, "embedding": [1]}]
+        ),
+        patch("retrieval.pipeline.index_exists", return_value=True),
+        patch("retrieval.pipeline.embed_query", return_value=[1]),
+        patch(stage, side_effect=requests.Timeout("private information")),
+        TestClient(ask_app) as client,
+    ):
+        response = client.post(
+            "/v1/ask", json={"question": "reset"}, headers={"X-API-Key": "ask-test-key"}
+        )
+    assert response.status_code == 503
+    assert "private information" not in response.text

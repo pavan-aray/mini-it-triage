@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Literal
 import hashlib
 import json
@@ -5,18 +6,24 @@ import os
 from uuid import UUID, uuid4
 
 import psycopg
+from psycopg.rows import dict_row
+import requests
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ConfigDict
 from llm.pipeline import ask as llm_ask
 from dotenv import load_dotenv
-load_dotenv()   
+
+load_dotenv()
+
 
 def _check_api_key(x_api_key: str | None) -> None:
     """Raise 401 if the key is missing or wrong."""
     expected = os.environ.get("MINI_TRIAGE_API_KEY")
     if not x_api_key or x_api_key != expected:
-        raise HTTPException(status_code=401, detail="Invalid or missing API key")   
+        raise HTTPException(status_code=401, detail="Invalid or missing API key")
+
 
 class HealthResponse(BaseModel):
     status: Literal["ok"] = "ok"
@@ -30,9 +37,9 @@ class TicketCreate(BaseModel):
 
 app = FastAPI(title="Mini IT Triage")
 
-from fastapi.staticfiles import StaticFiles
 
-app.mount("/static", StaticFiles(directory="static"), name="static")   
+app.mount("/static", StaticFiles(directory="static"), name="static")
+
 
 @app.get("/health")
 def health() -> HealthResponse:
@@ -45,9 +52,7 @@ def create_ticket(
     x_api_key: str | None = Header(None),
     idempotency_key: UUID = Header(...),
 ):
-    expected_key = os.environ.get("MINI_TRIAGE_API_KEY")
-    if not x_api_key or x_api_key != expected_key:
-        raise HTTPException(status_code=401, detail="Invalid or missing API key")
+    _check_api_key(x_api_key)
 
     request_hash = hashlib.sha256(
         json.dumps(ticket.model_dump(), sort_keys=True).encode()
@@ -64,7 +69,13 @@ def create_ticket(
                 ON CONFLICT (idempotency_key) DO NOTHING
                 RETURNING id
                 """,
-                (uuid4(), idempotency_key, request_hash, ticket.summary, ticket.description),
+                (
+                    uuid4(),
+                    idempotency_key,
+                    request_hash,
+                    ticket.summary,
+                    ticket.description,
+                ),
             )
             row = cur.fetchone()
 
@@ -80,7 +91,9 @@ def create_ticket(
             )
             existing = cur.fetchone()
             if existing is None:
-                raise HTTPException(status_code=500, detail="Row vanished mid-transaction")
+                raise HTTPException(
+                    status_code=500, detail="Row vanished mid-transaction"
+                )
             existing_id, existing_hash = existing
 
             if existing_hash != request_hash:
@@ -92,36 +105,68 @@ def create_ticket(
             return JSONResponse(
                 status_code=200,
                 content={"id": str(existing_id)},
-            )   
+            )
 
 
 class TicketRead(BaseModel):
     id: UUID
     summary: str
     description: str
+    status: Literal["open", "closed"]
+    is_urgent: bool
+    urgency_reason: str | None
+    escalated_at: datetime | None
+
+
+class Escalation(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+TICKET_FIELDS = (
+    "id, summary, description, status, is_urgent, urgency_reason, escalated_at"
+)
 
 
 @app.get("/v1/tickets/{ticket_id}")
-def get_ticket(
-    ticket_id: UUID,
-    x_api_key: str | None = Header(None),
-) -> TicketRead:
-    expected_key = os.environ.get("MINI_TRIAGE_API_KEY")
-    if not x_api_key or x_api_key != expected_key:
-        raise HTTPException(status_code=401, detail="Invalid or missing API key")
-
-    database_url = os.environ["DATABASE_URL"]
-
-    with psycopg.connect(database_url) as conn:
+def get_ticket(ticket_id: UUID, x_api_key: str | None = Header(None)) -> TicketRead:
+    _check_api_key(x_api_key)
+    with psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row) as conn:
         row = conn.execute(
-            "SELECT id, summary, description FROM tickets WHERE id = %s",
+            f"SELECT {TICKET_FIELDS} FROM tickets WHERE id = %s", (ticket_id,)
+        ).fetchone()
+    if row is None:
+        raise HTTPException(404, "Ticket not found")
+    return TicketRead(**row)
+
+
+@app.post("/v1/tickets/{ticket_id}/urgent")
+def mark_urgent(
+    ticket_id: UUID, body: Escalation, x_api_key: str | None = Header(None)
+) -> TicketRead:
+    _check_api_key(x_api_key)
+    with psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row) as conn:
+        # Hold the row lock until commit. Waiters re-check the committed state.
+        row = conn.execute(
+            f"SELECT {TICKET_FIELDS} FROM tickets WHERE id = %s FOR UPDATE",
             (ticket_id,),
         ).fetchone()
-
-    if row is None:
-        raise HTTPException(status_code=404, detail="Ticket not found")
-
-    return TicketRead(id=row[0], summary=row[1], description=row[2])   
+        if row is None:
+            raise HTTPException(404, "Ticket not found")
+        if row["status"] == "closed":
+            raise HTTPException(409, "Closed tickets cannot be escalated")
+        if row["is_urgent"]:
+            if row["urgency_reason"] != body.reason:
+                raise HTTPException(
+                    409, "Ticket is already urgent for a different reason"
+                )
+            return TicketRead(**row)
+        updated = conn.execute(
+            f"""UPDATE tickets SET is_urgent = true, urgency_reason = %s,
+                escalated_at = clock_timestamp() WHERE id = %s RETURNING {TICKET_FIELDS}""",
+            (body.reason, ticket_id),
+        ).fetchone()
+        return TicketRead(**updated)
 
 
 class AskRequest(BaseModel):
@@ -144,7 +189,10 @@ class AskResponse(BaseModel):
 @app.post("/v1/ask")
 def ask_endpoint(req: AskRequest, x_api_key: str | None = Header(None)) -> AskResponse:
     _check_api_key(x_api_key)
-    result = llm_ask(req.question)
+    try:
+        result = llm_ask(req.question)
+    except requests.RequestException as exc:
+        raise HTTPException(503, "Ollama is unavailable") from exc
 
     if result["status"] == "insufficient_evidence":
         return AskResponse(status="insufficient_evidence", reason=result["reason"])
@@ -153,4 +201,4 @@ def ask_endpoint(req: AskRequest, x_api_key: str | None = Header(None)) -> AskRe
         status="answered",
         steps=result["steps"],
         citations=[Citation(**c) for c in result["citations"]],
-    )   
+    )
