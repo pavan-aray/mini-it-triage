@@ -20,21 +20,22 @@ Create the local database once and apply the ticket schema. Replace `YOUR_PASSWO
 ```powershell
 createdb -h 127.0.0.1 -U postgres mini_it_triage
 $env:DATABASE_URL = 'postgresql://postgres:YOUR_PASSWORD@127.0.0.1:5432/mini_it_triage'
-$env:MINI_TRIAGE_API_KEY = 'demo-dottie-key-123'
+$env:MINI_TRIAGE_API_KEY = Read-Host "Enter a local API key"
 psql "$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f db/schema.sql
+psql "$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migrations/001_ticket_urgency.sql
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Open the [browser demo](http://127.0.0.1:8000/static/index.html) or [Swagger UI](http://127.0.0.1:8000/docs). The browser demo uses the bundled example key shown above. Use synthetic questions and tickets.
+Open the [browser demo](http://127.0.0.1:8000/static/index.html) or [Swagger UI](http://127.0.0.1:8000/docs). Enter the same key in the browser. Use synthetic questions and tickets.
 
 ## Model answer
 
-In a second PowerShell window, ask the same VPN question used by the retrieval demo. The final command prints the response in a format you can paste below.
+In a second PowerShell window, set `$env:MINI_TRIAGE_API_KEY` to the same key and ask the same VPN question used by the retrieval demo. The final command prints the response in a format you can paste below.
 
 ```powershell
 $result = Invoke-RestMethod -Method Post `
   -Uri 'http://127.0.0.1:8000/v1/ask' `
-  -Headers @{ 'X-API-Key' = 'demo-dottie-key-123' } `
+  -Headers @{ 'X-API-Key' = $env:MINI_TRIAGE_API_KEY } `
   -ContentType 'application/json' `
   -Body (@{ question = 'My VPN drops after sleep' } | ConvertTo-Json)
 $result | ConvertTo-Json -Depth 10
@@ -60,7 +61,10 @@ Send `X-API-Key` on each `/v1` request. For ticket creation, also send a UUID as
 | `GET /health` | Public service check. Returns `200` with `{"status":"ok"}`. |
 | `POST /v1/ask` | Accepts `{"question":"..."}` and returns a structured answer or an abstention. |
 | `POST /v1/tickets` | Accepts `{"summary":"...","description":"..."}`. Returns `201` with a new ticket ID, `200` with the original ID for an identical replay, or `409` if the payload changes under the same key. |
-| `GET /v1/tickets/{ticket_id}` | Returns the saved ticket ID, summary, and description. An unknown ID returns `404`. |
+| `GET /v1/tickets/{ticket_id}` | Returns the ticket, status and urgency fields. An unknown ID returns `404`. |
+| `POST /v1/tickets/{ticket_id}/urgent` | Send `{"reason":"Unable to work during a customer meeting"}`. Returns `200` on first use and identical retries. A different reason or closed ticket returns `409`. |
+
+For an existing database apply [the migration](db/migrations/001_ticket_urgency.sql) before starting the new API. Existing tickets default to open and non-urgent. After creating a ticket, enter an urgency reason and select **Mark as Urgent**. A PostgreSQL row lock serializes escalations and preserves the first timestamp.
 
 To see idempotency in the browser, create a ticket and select **Retry (same key)**. The retry reuses the original key. PostgreSQL's unique constraint and an atomic insert keep the ticket to one row, even when requests overlap.
 

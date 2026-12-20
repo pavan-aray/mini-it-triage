@@ -1,132 +1,62 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8" />
-    <title>Mini IT Triage</title>
-    <style>
-        body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; }
-        h1 { font-size: 1.4rem; }
-        label { display: block; margin-top: 1rem; font-weight: 600; }
-        input, textarea { width: 100%; padding: 0.5rem; margin-top: 0.25rem; box-sizing: border-box; }
-        button { margin-top: 0.75rem; padding: 0.5rem 1rem; cursor: pointer; }
-        .answer { margin-top: 1rem; padding: 1rem; border: 1px solid #ccc; border-radius: 6px; }
-        .answer .step { margin: 0.25rem 0; }
-        .citation { font-size: 0.85rem; color: #555; margin-top: 0.5rem; }
-        .citation code { background: #f4f4f4; padding: 0.1rem 0.3rem; border-radius: 3px; }
-        .ticket-box { margin-top: 1rem; padding: 0.75rem; background: #f9f9f9; border-radius: 4px; }
-        .ticket-box .id { font-family: monospace; font-size: 0.9rem; }
-        .error { color: #c0392b; margin-top: 0.5rem; }
-    </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mini IT Triage</title>
+  <script src="/static/app.js" defer></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f4f7fa; color: #192d44; font: 16px/1.55 system-ui, sans-serif; }
+    main { max-width: 750px; padding: 2rem 1rem 4rem; margin: auto; }
+    h1, h2, p { margin: 0 0 .5rem; }
+    h1 { font-size: 1.8rem; letter-spacing: -.04em; }
+    h2 { font-size: 1.2rem; }
+    section { margin-top: 1.25rem; padding: 1.4rem; border: 1px solid #d9e1ea; border-radius: .75rem; background: white; }
+    label { display: block; margin: .8rem 0 .3rem; font-weight: 600; }
+    input, textarea, button { font: inherit; border-radius: .4rem; padding: .55rem .8rem; }
+    input, textarea { width: 100%; border: 1px solid #95a7bc; }
+    button { cursor: pointer; color: white; background: #12568f; border: 0; margin-top: .75rem; font-weight: 600; }
+    button:disabled { opacity: .6; cursor: wait; }
+    #retry { color: #12568f; background: #edf4fa; }
+    #urgent { background: #ac3426; }
+    .hint, .citation { color: #4d6278; font-size: .9rem; }
+    .error { color: #9b2c21; }
+    [aria-live] { overflow-wrap: anywhere; }
+    [aria-live]:not(:empty) { margin-top: 1rem; }
+    #escalation { margin-top: 1rem; border-top: 1px solid #d9e1ea; }
+  </style>
 </head>
 <body>
-    <h1>Mini IT Triage</h1>
-
-    <!-- Ask -->
-    <label for="question">Ask a question</label>
-    <input id="question" type="text" placeholder="e.g. My VPN drops after sleep" />
-    <button id="ask-btn">Ask</button>
-
-    <div id="answer-area"></div>
-
-    <!-- Create ticket -->
-    <label for="summary">Follow-up ticket summary</label>
-    <input id="summary" type="text" placeholder="VPN keeps disconnecting" />
+<main>
+  <h1>Mini IT Triage</h1>
+  <p>Ask about accounts, printers or VPN access. Open a ticket if you still need help.</p>
+  <label for="key">API key</label>
+  <input id="key" type="password" autocomplete="off" spellcheck="false">
+  <p class="hint">Use your local server key. This page keeps it in memory only.</p>
+  <section>
+    <h2>Ask IT</h2>
+    <label for="question">What do you need help with?</label>
+    <input id="question" placeholder="My VPN drops after sleep">
+    <button id="ask">Ask</button>
+    <div id="answer" aria-live="polite"></div>
+  </section>
+  <section>
+    <h2>Follow-up ticket</h2>
+    <label for="summary">Summary</label>
+    <input id="summary" placeholder="VPN keeps disconnecting">
     <label for="description">Description</label>
-    <textarea id="description" rows="2" placeholder="Happens every time the laptop wakes from sleep"></textarea>
-    <button id="ticket-btn">Create ticket</button>
-    <button id="retry-btn" style="display:none;">Retry (same key)</button>
-
-    <div id="ticket-area"></div>
-
-    <script>
-    const API_KEY = "demo-dottie-key-123";  // for demo; in production this comes from a login flow
-
-    // --- Ask ---
-    document.getElementById("ask-btn").addEventListener("click", async () => {
-        const question = document.getElementById("question").value.trim();
-        if (!question) return;
-
-        const area = document.getElementById("answer-area");
-        area.innerHTML = "<p>Thinking…</p>";
-
-        try {
-            const resp = await fetch("/v1/ask", {
-                method: "POST",
-                headers: { "Content-Type": "application/json", "X-API-Key": API_KEY },
-                body: JSON.stringify({ question }),
-            });
-            const data = await resp.json();
-
-            if (data.status === "insufficient_evidence") {
-                area.innerHTML = `<div class="answer"><p><strong>Can't answer:</strong> ${data.reason}</p></div>`;
-            } else {
-                let html = '<div class="answer"><ol>';
-                for (const step of data.steps) {
-                    html += `<li class="step">${step}</li>`;
-                }
-                html += "</ol>";
-                for (const cit of data.citations) {
-                    html += `<p class="citation">Source: <code>${cit.source_id}#${cit.chunk_index}</code> — "${cit.excerpt}"</p>`;
-                }
-                html += "</div>";
-                area.innerHTML = html;
-            }
-        } catch (err) {
-            area.innerHTML = `<p class="error">${err.message}</p>`;
-        }
-    });
-
-    // --- Ticket (with idempotency) ---
-    let currentKey = null;  // the idempotency key for the "current" ticket action
-
-    function generateKey() {
-        // crypto.randomUUID() is available in all modern browsers
-        return crypto.randomUUID();
-    }
-
-    async function createTicket() {
-        const summary = document.getElementById("summary").value.trim();
-        const description = document.getElementById("description").value.trim();
-        if (!summary || !description) return;
-
-        const area = document.getElementById("ticket-area");
-        area.innerHTML = "<p>Creating…</p>";
-
-        try {
-            const resp = await fetch("/v1/tickets", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    "X-API-Key": API_KEY,
-                    "Idempotency-Key": currentKey,
-                },
-                body: JSON.stringify({ summary, description }),
-            });
-            const data = await resp.json();
-            const status = resp.status;
-
-            area.innerHTML = `
-                <div class="ticket-box">
-                    <p><strong>Status:</strong> ${status} ${status === 201 ? "(created)" : "(replayed)"}</p>
-                    <p class="id">Ticket ID: ${data.id}</p>
-                    <p class="id">Key: ${currentKey}</p>
-                </div>
-            `;
-            document.getElementById("retry-btn").style.display = "inline";
-        } catch (err) {
-            area.innerHTML = `<p class="error">${err.message}</p>`;
-        }
-    }
-
-    document.getElementById("ticket-btn").addEventListener("click", () => {
-        currentKey = generateKey();  // NEW ticket → NEW key
-        createTicket();
-    });
-
-    document.getElementById("retry-btn").addEventListener("click", () => {
-        // RETRY → reuse the SAME key (currentKey is unchanged)
-        createTicket();
-    });
-    </script>
+    <textarea id="description" rows="3" placeholder="What happened and what have you tried?"></textarea>
+    <button id="create">Create ticket</button>
+    <button id="retry" hidden>Retry (same key)</button>
+    <div id="ticket" aria-live="polite"></div>
+    <div id="escalation" hidden>
+      <label for="reason">Why is this urgent?</label>
+      <input id="reason" maxlength="1000" placeholder="Unable to work during a customer meeting">
+      <button id="urgent">Mark as Urgent</button>
+      <div id="outcome" aria-live="polite"></div>
+    </div>
+  </section>
+</main>
 </body>
-</html>   
+</html>

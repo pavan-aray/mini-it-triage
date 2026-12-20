@@ -94,3 +94,25 @@ The live run recorded 20 connection errors plus eight calibration failures becau
 ### Limitations and trade-offs
 
 Live model quality, human review and semantic threshold calibration remain open. Word coverage uses a different score scale. Keep the current semantic threshold pending a live comparison.
+
+## Task 08 — Ticket escalation and browser fixes
+
+### Problem
+
+Two employees could escalate the same ticket at once. The browser embedded a shared key, rendered generated HTML and reported failed ticket requests as successful retries.
+
+### Implementation
+
+Added an upgrade script, urgency fields, status and an authenticated escalation endpoint. The browser accepts a key for the current page, renders text through DOM nodes and displays explicit HTTP errors. A retry keeps its original creation key even after a lost response.
+
+### Why I chose this approach
+
+A transaction locks one ticket while checking its state. A second request sees the first committed timestamp. An identical reason returns the original record, while a conflicting reason returns 409 without overwriting it.
+
+### Tests and observed results
+
+The Python suite passed 44 checks against temporary PostgreSQL. A test trigger counted exactly one update in both races. A pre-existing row survived two migration runs. Five checks passed with `node --test tests/client.test.cjs`, covering 401, 409, 500, replay, escalation and literal rendering of markup.
+
+### Limitations and trade-offs
+
+Tests use a simulated DOM. A connected browser was unavailable for interactive verification. A shared API key does not identify individual employees. Ticket closure is a stored state with no new close endpoint.
