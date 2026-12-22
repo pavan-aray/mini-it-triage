@@ -83,7 +83,7 @@ def run_case(case, mode, threshold, *, calibration=False):
 
 def sweep(rows):
     """Tune only the retrieval gate. A passing answerable case must also hit its target."""
-    if any("error" in r for r in rows):
+    if not rows or any("error" in r for r in rows):
         return []
     scores = []
     for threshold in (0.35, 0.45, 0.55, 0.65, 0.75):
@@ -182,6 +182,11 @@ def main():
     parser.add_argument("--threshold", type=float, default=MIN_SCORE)
     parser.add_argument("--output", type=Path)
     parser.add_argument(
+        "--smoke",
+        action="store_true",
+        help="Quick live check with five questions and no calibration",
+    )
+    parser.add_argument(
         "--live",
         action="store_true",
         help="Check Ollama, refresh a separate index, run and review",
@@ -200,10 +205,14 @@ def main():
     )
     if not 0 <= args.threshold <= 1:
         parser.error("Threshold must be between 0 and 1")
+    if args.smoke and not args.live:
+        parser.error("--smoke requires --live")
     if args.live:
         if args.mode != "ollama":
             parser.error("--live requires Ollama mode")
-        path = args.output or ROOT / "live-results.json"
+        path = args.output or ROOT / (
+            "smoke-results.json" if args.smoke else "live-results.json"
+        )
         if not args.review:
             if path.exists():
                 parser.error(
@@ -231,7 +240,14 @@ def main():
         calibration = json.loads(read(ROOT / "calibration.json"))
         if {r["question"] for r in dataset} & {r["question"] for r in calibration}:
             parser.error("Calibration and evaluation questions must be disjoint")
+        if args.smoke:
+            dataset = [q for q in dataset if q["id"] in {"D1", "D2", "P3", "U4", "I1"}]
+            calibration = []
         data = {
+            "suite": "smoke" if args.smoke else "full",
+            "answer_method": "sentence_selection"
+            if args.mode == "ollama"
+            else "lexical",
             "started_utc": datetime.now(timezone.utc).isoformat(),
             "mode": args.mode,
             "threshold": args.threshold,
@@ -243,8 +259,17 @@ def main():
                 run_case(c, args.mode, args.threshold, calibration=True)
                 for c in calibration
             ],
-            "cases": [run_case(c, args.mode, args.threshold) for c in dataset],
+            "cases": [],
         }
+        for case in dataset:
+            row = run_case(case, args.mode, args.threshold)
+            data["cases"].append(row)
+            decision = (
+                row.get("decision") or row.get("error") or row["response"]["status"]
+            )
+            print(
+                f"{row['id']}  {decision}  {row['latency_ms'] / 1000:.2f}s", flush=True
+            )
         data["calibration_sweep"] = sweep(data["calibration"])
         data["metrics"] = metrics(data["cases"])
         write(path, data)

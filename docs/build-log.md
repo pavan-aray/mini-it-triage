@@ -182,3 +182,25 @@ Installed the declared development dependencies in an isolated directory. All 56
 ### Limitations and trade-offs
 
 Docker is absent in the development workspace. Actual container recreation and a hosted CI run remain unverified. The account-wide Actions allowance was unavailable. This branch push does not start the workflow.
+
+## Task 07 — Investigate zero answers in the first live run
+
+### Problem
+
+The December 22 run found the correct source first in all 12 supported cases. Eleven generations failed evidence checks and the model declined one. There were no returned answers to grade.
+
+### Implementation
+
+Preserved the reported scores and timings in [the first live report](../evaluation/runs/ollama-2026-12-22.json). Ollama now selects numbered sentences using a bounded JSON schema. Python constructs each step and citation directly from those sentences and runs the original verifier. The evaluator reports individual decisions and offers a five-question smoke test.
+
+### Why I chose this approach
+
+Removing model-authored source IDs, offsets and quotations reduces copying errors while preserving the exact-match rule. The retrieval threshold stays at 0.55 so the next run isolates the effect of changing generation.
+
+### Tests and observed results
+
+Recomputed all reported metrics and calibration decisions. All 70 Python tests and five Node tests passed. The new tests exercise the response parser, source mapping, malformed and out-of-range IDs, refusal and the smoke-test command with simulated Ollama responses. [The earlier main-branch CI run](https://github.com/pavan-aray/mini-it-triage/actions/runs/51133116298) also passed container recreation and persistence checks.
+
+### Limitations and trade-offs
+
+The original report did not retain rejected generations, so the specific error behind each rejection remains unknown. The new answers quote selected sentences and may miss context or select unrelated facts. The new method still needs a live rerun and manual review.
