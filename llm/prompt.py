@@ -1,8 +1,8 @@
 import json
 import re
 
-# A narrow early refusal for explicit instruction manipulation. The model still
-# checks whether the request is legitimate and the passage supplies the answer.
+# A narrow early refusal for explicit instruction manipulation. This is a
+# heuristic, and cannot detect every instruction override.
 OVERRIDE = re.compile(
     r"\b(?:ignore|disregard|forget|override)\s+"
     r"(?:(?:any|all|the|your|previous|prior|earlier|above|system|developer)\s+)*"

@@ -226,3 +226,25 @@ Recomputed the submitted metrics and the stricter review separately. Ran 76 Pyth
 ### Limitations and trade-offs
 
 The model may still approve a related passage or miss a paraphrase. The override rules are narrow. A useful lower-ranked passage will be missed. The new method has not yet been tested on live Ollama.
+
+## Task 07 — Recover useful answers after the judge declined every question
+
+### Problem
+
+In the [second smoke run](../evaluation/runs/judge-smoke-2026-12-22.json), all three supported questions had the right source at rank one. The judge declined every question it saw. Two correct abstentions masked zero supported success.
+
+### Implementation
+
+Added a default extractive method with a minimum similarity, a strong-match threshold and a lead over the second result. Kept the previous judge as a separate comparison mode. Added a replay command, recorded the original smoke results and implemented noninteractive reuse of exact previously reviewed responses.
+
+### Why I chose this approach
+
+The knowledge base has short, curated passages. Direct quotation makes the decision reproducible from the saved rankings. A 0.65 cutoff alone would lose two paraphrases. The lead recovers one while preserving all eight calibration decisions.
+
+### Tests and observed results
+
+Ran 88 Python and five Node checks. The [replay](../evaluation/runs/extractive-replay.json) returned passages with the expected facts for 11/12 supported questions on assistant review. All 11 citations matched, and all 8 negative cases produced abstentions. The remaining miss was P6. The replay does not measure inference latency.
+
+### Limitations and trade-offs
+
+The replay reuses the development questions. The thresholds may be too permissive on a new corpus. A fresh unseen evaluation is needed for an independent estimate. The live path still uses Ollama embeddings and has not been timed for this change.

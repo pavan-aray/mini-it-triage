@@ -1,6 +1,7 @@
 import json
 
 from llm.config import CHAT_MODEL
+from llm.evidence import quote_best
 from llm.prompt import build_messages
 from ollama_client import post
 
@@ -43,16 +44,4 @@ def chat(query: str, chunks: list[dict]) -> dict:
     if not result["supported"]:
         return {"status": "insufficient_evidence"}
 
-    # Each passage contains at most two sentence groups. Preserve both the
-    # instruction and its condition, even when these are separate sentences.
-    return {
-        "status": "answered",
-        "steps": [f"{passage} [1]"],
-        "citations": [
-            {
-                "source_id": best["source_id"],
-                "chunk_index": best["chunk_index"],
-                "excerpt": passage,
-            }
-        ],
-    }
+    return quote_best(best)

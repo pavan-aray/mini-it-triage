@@ -1,4 +1,5 @@
-from llm.config import MIN_SCORE
+from llm.config import MIN_SCORE, answer_mode
+from llm.evidence import confident_match, quote_best, score_lead
 from llm.ollama import chat
 from llm.prompt import OVERRIDE
 from llm.verify import verify_citations
@@ -10,11 +11,20 @@ def abstain(reason: str) -> dict:
 
 
 def answer_from_chunks(
-    query: str, chunks: list[dict], min_score: float, diagnostics: dict | None = None
+    query: str,
+    chunks: list[dict],
+    min_score: float,
+    diagnostics: dict | None = None,
+    *,
+    method: str | None = None,
 ) -> dict:
     """Apply the same gate and generation rules to live and evaluation requests."""
     info = diagnostics if diagnostics is not None else {}
+    mode = method or answer_mode()
+    lead = score_lead(chunks)
     info.update(
+        answer_method=mode,
+        score_lead=round(lead, 4) if lead is not None else None,
         retrieved_chunks=len(chunks),
         top_score=round(chunks[0]["score"], 4) if chunks else None,
         citations_verified=False,
@@ -32,8 +42,16 @@ def answer_from_chunks(
         info["decision"] = "low_score"
         return abstain("The closest source is below the retrieval threshold.")
 
-    info.update(decision="generation", answer_status="error")
-    answer = chat(query, chunks)
+    if mode == "extractive":
+        if not confident_match(chunks, min_score):
+            info["decision"] = "ambiguous_match"
+            return abstain("No passage matches the question clearly enough.")
+        answer = quote_best(chunks[0])
+    elif mode == "judge":
+        info.update(decision="generation", answer_status="error")
+        answer = chat(query, chunks)
+    else:
+        raise ValueError("Unknown answer method")
     if isinstance(answer, dict) and answer.get("status") == "insufficient_evidence":
         info.update(decision="model_abstained", answer_status="insufficient_evidence")
         return abstain("The retrieved sources do not answer this question.")

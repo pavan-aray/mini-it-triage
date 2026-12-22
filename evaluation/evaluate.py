@@ -12,7 +12,8 @@ from time import perf_counter
 import requests
 
 from evaluation import baseline
-from llm.config import CHAT_MODEL, MIN_SCORE
+from llm.config import MIN_SCORE, MIN_LEAD, STRONG_SCORE, answer_mode, required_models
+from llm.evidence import confident_match
 from llm.pipeline import answer_from_chunks
 from llm.verify import verify_citations
 from retrieval import config
@@ -61,6 +62,7 @@ def run_case(case, mode, threshold, *, calibration=False):
             trace = {}
             response = answer_from_chunks(case["question"], chunks, threshold, trace)
             row["decision"] = trace["decision"]
+            row["score_lead"] = trace["score_lead"]
         else:
             response = baseline.answer(chunks, threshold)
         row["response"] = response
@@ -111,7 +113,9 @@ def metrics(rows):
     completed = [r for r in rows if "response" in r]
     answered = [r for r in completed if r["response"]["status"] == "answered"]
     reviewed = [r for r in answered if r.get("review") is not None]
-    times = sorted(r["latency_ms"] for r in completed)
+    times = sorted(
+        r["latency_ms"] for r in completed if r.get("latency_ms") is not None
+    )
     abstentions = [
         r["response"]["status"] == "insufficient_evidence"
         for r in unsupported
@@ -142,6 +146,31 @@ def metrics(rows):
         "average_latency_ms": round(statistics.mean(times), 3) if times else None,
         "p95_latency_ms": times[math.ceil(0.95 * len(times)) - 1] if times else None,
     }
+
+
+def reuse_reviews(data, reference):
+    """Transfer grades only after inference, and only for identical evidence and answers."""
+    previous = {row["id"]: row for row in reference["cases"]}
+    keys = ("question", "expected", "target", "category", "response")
+    for row in data["cases"]:
+        if "review" not in row or row["review"] is not None:
+            continue
+        if not row["target"]:
+            row["review"] = {
+                "reviewer": "rubric",
+                "correct": False,
+                "notes": "Expected abstention.",
+            }
+            continue
+        prior = previous.get(row["id"])
+        if (
+            prior
+            and prior.get("review")
+            and row["valid_citations"]
+            and all(prior[key] == row[key] for key in keys)
+        ):
+            row["review"] = {**prior["review"], "reused_from": "extractive-replay.json"}
+    data["metrics"] = metrics(data["cases"])
 
 
 def review(data, path):
@@ -181,7 +210,7 @@ def review(data, path):
 
 def prepare_live():
     """Check dependencies once and sync a separate evaluation snapshot."""
-    if not models_ready({config.MODEL, CHAT_MODEL}):
+    if not models_ready(set(required_models(config.MODEL))):
         raise ValueError("Required model missing")
     # Avoid modifying the application's index or using its cached vectors.
     config.INDEX_PATH = str(ROOT.parent / "data" / "evaluation-index.json")
@@ -193,6 +222,11 @@ def main():
     parser.add_argument("--mode", choices=["ollama", "lexical"], default="ollama")
     parser.add_argument("--threshold", type=float, default=MIN_SCORE)
     parser.add_argument("--output", type=Path)
+    parser.add_argument(
+        "--reuse-reviews",
+        action="store_true",
+        help="Noninteractive live run. Reuse exact reviewed answers and leave changes ungraded.",
+    )
     parser.add_argument(
         "--smoke",
         action="store_true",
@@ -212,6 +246,10 @@ def main():
         help="Grade an existing run without regenerating",
     )
     args = parser.parse_args()
+    if args.reuse_reviews and (
+        not args.live or args.review or answer_mode() != "extractive"
+    ):
+        parser.error("--reuse-reviews requires a new extractive --live run")
     path = args.output or ROOT / (
         "results.json" if args.mode == "ollama" else "baseline-results.json"
     )
@@ -241,8 +279,8 @@ def main():
                 AttributeError,
             ) as exc:
                 parser.error(
-                    f"Ollama or index unavailable ({type(exc).__name__}). Start Ollama, run "
-                    f"'ollama pull {config.MODEL}' and 'ollama pull {CHAT_MODEL}', then retry."
+                    f"Ollama or index unavailable ({type(exc).__name__}). Start Ollama and install "
+                    + ", ".join(required_models(config.MODEL))
                 )
     if args.review:
         data = json.loads(read(path))
@@ -257,13 +295,11 @@ def main():
             calibration = []
         data = {
             "suite": "smoke" if args.smoke else "full",
-            "answer_method": "top_passage_support"
-            if args.mode == "ollama"
-            else "lexical",
+            "answer_method": answer_mode() if args.mode == "ollama" else "lexical",
             "started_utc": datetime.now(timezone.utc).isoformat(),
             "mode": args.mode,
             "threshold": args.threshold,
-            "models": [config.MODEL, CHAT_MODEL] if args.mode == "ollama" else [],
+            "models": required_models(config.MODEL) if args.mode == "ollama" else [],
             "index_sha256": hashlib.sha256(
                 Path(config.INDEX_PATH).read_bytes()
             ).hexdigest(),
@@ -273,6 +309,9 @@ def main():
             ],
             "cases": [],
         }
+        if data["answer_method"] == "extractive":
+            data["strong_score"] = STRONG_SCORE
+            data["min_lead"] = MIN_LEAD
         for case in dataset:
             row = run_case(case, args.mode, args.threshold)
             data["cases"].append(row)
@@ -283,15 +322,37 @@ def main():
                 f"{row['id']}  {decision}  {row['latency_ms'] / 1000:.2f}s", flush=True
             )
         data["calibration_sweep"] = sweep(data["calibration"])
+        if (
+            data["answer_method"] == "extractive"
+            and data["calibration"]
+            and data["calibration_sweep"]
+        ):
+            data["calibrated_gate_correct"] = sum(
+                (passed and c["top3"][0]["chunk"] == c["target"])
+                if c["target"]
+                else not passed
+                for c in data["calibration"]
+                for passed in [confident_match(c["top3"], args.threshold)]
+            )
         data["metrics"] = metrics(data["cases"])
+        if args.reuse_reviews:
+            reference = json.loads(read(ROOT / "runs" / "extractive-replay.json"))
+            reuse_reviews(data, reference)
         write(path, data)
-        if args.live and not args.no_review:
+        if args.live and not args.no_review and not args.reuse_reviews:
             review(data, path)
     print(f"Report saved to {path}")
     print(json.dumps(data["metrics"], indent=2))
+    if "calibrated_gate_correct" in data:
+        print(
+            f"Extractive gate {data['calibrated_gate_correct']}/{len(data['calibration'])}"
+        )
+    pending = [r["id"] for r in data["cases"] if "review" in r and r["review"] is None]
+    if pending:
+        print("Ungraded answers:", ", ".join(pending))
     for result in data["calibration_sweep"]:
         print(
-            f"Calibration {result['threshold']:.2f}  {result['correct']}/{len(data['calibration'])}"
+            f"Score-only calibration {result['threshold']:.2f}  {result['correct']}/{len(data['calibration'])}"
         )
     if data.get("suite") == "smoke" and data["metrics"]["correct_abstention_rate"] != 1:
         print(

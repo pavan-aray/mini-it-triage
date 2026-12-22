@@ -91,6 +91,7 @@ def test_live_run_and_review_without_regenerating(tmp_path, monkeypatch):
         (root / name).write_bytes((ROOT / name).read_bytes())
     monkeypatch.setattr(evaluate, "ROOT", root)
     monkeypatch.setattr(config, "INDEX_PATH", "unused")
+    monkeypatch.setenv("TRIAGE_ANSWER_MODE", "judge")
     argv = ["evaluate", "--live", "--output", str(path)]
     monkeypatch.setattr("sys.argv", argv + ["--no-review"])
     chunks = [
@@ -147,6 +148,7 @@ def test_live_run_and_review_without_regenerating(tmp_path, monkeypatch):
 def test_smoke_runs_five_cases_without_calibration(tmp_path, monkeypatch):
     from evaluation import evaluate
 
+    monkeypatch.setenv("TRIAGE_ANSWER_MODE", "judge")
     output = tmp_path / "sample.json"
     monkeypatch.setattr(
         "sys.argv",
