@@ -248,3 +248,47 @@ Ran 88 Python and five Node checks. The [replay](../evaluation/runs/extractive-r
 ### Limitations and trade-offs
 
 The replay reuses the development questions. The thresholds may be too permissive on a new corpus. A fresh unseen evaluation is needed for an independent estimate. The live path still uses Ollama embeddings and has not been timed for this change.
+
+## Task 11 — Simulated Slack client
+
+### Problem
+
+The ticket form demonstrated one consuming application. A chat user also needs answers, sources, follow-up tickets and escalation without leaving the conversation.
+
+### Implementation
+
+Added a local #it-help simulator at `/static/slack.html`. It parses questions and commands, calls the four authenticated endpoints, shows source excerpts and offers ticket actions. A user must confirm the ticket or issue an explicit command. A retry uses the original event UUID and payload.
+
+### Why I chose this approach
+
+The simulator exercises the same HTTP and PostgreSQL contract as the portal. The chat layer handles input and presentation. Retrieval, quote verification, duplicate protection and escalation stay on the server.
+
+### Tests and observed results
+
+All 88 Python and 17 JavaScript checks passed. A local HTTP test ran the chat adapter against Uvicorn and a temporary PostgreSQL instance. Two concurrent deliveries returned one creation and one replay with the same ID. Lookup, escalation, an unchanged timestamp on retry, changed-payload conflicts and rejected credentials passed. An embedding stub exercised both answer and abstention paths.
+
+### Limitations and trade-offs
+
+Conversation state lasts for one page session. The demo has no live Slack transport or employee identity mapping. UI tests exercised a simulated DOM. A real Slack app would need authenticated events, per-user authorization and durable delivery tracking.
+
+## Task 12 — Reusable integration template
+
+### Problem
+
+New consumers could duplicate API behavior and accidentally generate a new ticket on each delivery attempt.
+
+### Implementation
+
+The portal, simulated Slack channel and Node.js starter share a transport for authentication, request validation, timeouts, response types and request IDs. The [template](../integrations/template/README.md) translates incoming events and formats outgoing replies. It includes a JSON-lines runner, sample events and an executable ticket demo.
+
+### Why I chose this approach
+
+A stable namespace plus a provider event ID maps to one creation UUID even after a process restart. Excluding the mutable ticket fields from that key allows the API to detect conflicting retries. The server remains responsible for atomic writes and escalation rules.
+
+### Tests and observed results
+
+All 88 Python and 23 JavaScript tests passed. In the local HTTP check, independent Node processes replayed the same file against one PostgreSQL database and received the same ticket ID. Malformed input produced errors without blocking the next event. The demo verified creation, replay, escalation and lookup. CI now checks the packaged simulator assets and runs the demo against a disposable Compose stack.
+
+### Limitations and trade-offs
+
+The line reader accepts trusted local input. A network receiver still needs platform authentication, authorization and durable delivery management. The HTTP checks used an embedding stub. Docker and a live browser were unavailable for this branch.

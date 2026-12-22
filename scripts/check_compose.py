@@ -1,5 +1,6 @@
 """Check persistence in a disposable Compose project. Run from the repository root."""
 
+import argparse
 import json
 import os
 import secrets
@@ -9,6 +10,13 @@ from uuid import uuid4
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--with-template",
+        action="store_true",
+        help="Exercise the Node.js integration demo",
+    )
+    args = parser.parse_args()
     project = "triage-check-" + uuid4().hex[:12]
     env = dict(
         os.environ,
@@ -34,12 +42,15 @@ def main():
             stdout=subprocess.PIPE if output else None,
         ).stdout
 
-    def ticket(path="", payload=None):
+    def api_url():
         address = compose("port", "api", "8000", output=True).strip()
         if not address.startswith("127.0.0.1:"):
             raise RuntimeError("Expected a loopback port")
+        return "http://" + address
+
+    def ticket(path="", payload=None):
         req = Request(
-            "http://" + address + "/v1/tickets" + path,
+            api_url() + "/v1/tickets" + path,
             data=json.dumps(payload).encode() if payload is not None else None,
             headers={
                 "Content-Type": "application/json",
@@ -79,6 +90,25 @@ def main():
             "from pathlib import Path; from retrieval.store import load_index; assert Path('/var/lib/triage/check').exists() and load_index()",
         )
         print("Ticket, escalation, replay and index volume survived recreation.")
+        if args.with_template:
+            base = api_url()
+            for asset in (
+                "slack.html",
+                "slack.css",
+                "slack.mjs",
+                "slack-commands.mjs",
+                "triage.mjs",
+            ):
+                with urlopen(f"{base}/static/{asset}", timeout=5) as response:
+                    assert response.status == 200
+                    if asset.endswith(".mjs"):
+                        assert "javascript" in response.headers["Content-Type"]
+            subprocess.run(
+                ["node", "integrations/template/demo.mjs"],
+                env=dict(env, TRIAGE_BASE_URL=base, TRIAGE_NAMESPACE=project),
+                check=True,
+                timeout=60,
+            )
     finally:
         compose("down", "--volumes", "--remove-orphans", "--rmi", "local")
 
