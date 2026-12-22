@@ -1,0 +1,3 @@
+{"type":"question","payload":{"text":"How long is the password reset token valid?"}}
+{"type":"ticket.create","eventId":"demo-001","payload":{"summary":"Demo VPN issue","description":"Connection dropped after sleep."}}
+{"type":"ticket.create","eventId":"demo-001","payload":{"summary":"Demo VPN issue","description":"Connection dropped after sleep."}}

@@ -16,6 +16,16 @@ Start the API as described below. Open [#it-help](http://127.0.0.1:8000/static/s
 
 For a quick demo, ask a question and select **Open a ticket**. Check the summary and description before submitting. Choose **Replay event** to resend the original payload and UUID. Both responses should show one ticket ID. Choose **Mark as urgent**, supply a reason, then **Check status**. Refreshing the page clears the chat and key. The ticket persists and can be retrieved by ID.
 
+## Reuse the integration
+
+The portal, simulator and [Node.js starter](integrations/template/README.md) share [one HTTP client](static/triage.mjs). To exercise a second channel without a browser, start the API and set `MINI_TRIAGE_API_KEY` in the current terminal. From the repository root, run the following with Node.js 24.
+
+```powershell
+node integrations/template/demo.mjs
+```
+
+This creates one synthetic ticket, replays the same event, marks the ticket urgent and checks the saved state. Each run uses a fresh ID and leaves one urgent demo ticket in the configured database. It needs no model inference. To test with an isolated disposable database, run `python scripts/check_compose.py --with-template` instead.
+
 ## Run with Docker Compose
 
 For a local Windows demo, start Docker Desktop and Ollama with nomic-embed-text installed. In PowerShell at the project root, set a local API key and a separate database password. Use the same database password on subsequent starts because the database volume persists.

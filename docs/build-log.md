@@ -270,3 +270,25 @@ All 88 Python and 17 JavaScript checks passed. A local HTTP test ran the chat ad
 ### Limitations and trade-offs
 
 Conversation state lasts for one page session. The demo has no live Slack transport or employee identity mapping. UI tests exercised a simulated DOM. A real Slack app would need authenticated events, per-user authorization and durable delivery tracking.
+
+## Task 12 — Reusable integration template
+
+### Problem
+
+New consumers could duplicate API behavior and accidentally generate a new ticket on each delivery attempt.
+
+### Implementation
+
+The portal, simulated Slack channel and Node.js starter share a transport for authentication, request validation, timeouts, response types and request IDs. The [template](../integrations/template/README.md) translates incoming events and formats outgoing replies. It includes a JSON-lines runner, sample events and an executable ticket demo.
+
+### Why I chose this approach
+
+A stable namespace plus a provider event ID maps to one creation UUID even after a process restart. Excluding the mutable ticket fields from that key allows the API to detect conflicting retries. The server remains responsible for atomic writes and escalation rules.
+
+### Tests and observed results
+
+All 88 Python and 23 JavaScript tests passed. In the local HTTP check, independent Node processes replayed the same file against one PostgreSQL database and received the same ticket ID. Malformed input produced errors without blocking the next event. The demo verified creation, replay, escalation and lookup. CI now checks the packaged simulator assets and runs the demo against a disposable Compose stack.
+
+### Limitations and trade-offs
+
+The line reader accepts trusted local input. A network receiver still needs platform authentication, authorization and durable delivery management. The HTTP checks used an embedding stub. Docker and a live browser were unavailable for this branch.

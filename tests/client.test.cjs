@@ -1,7 +1,8 @@
 const {test} = require("node:test");
 const assert = require("node:assert/strict");
-const {readFileSync} = require("node:fs");
-const vm = require("node:vm");
+const {bindPortal} = require("../static/app.js");
+const {createTriageClient} = require("../static/triage.mjs");
+const id = "1852d34a-bcda-4b9b-a912-f06298afd531";
 
 function client(responses) {
     const calls = [];
@@ -24,7 +25,7 @@ function client(responses) {
         const [status, data] = responses.shift();
         return {status, ok: status < 300, json: async () => data};
     };
-    vm.runInNewContext(readFileSync("static/app.js", "utf8"), {document, fetch, crypto});
+    bindPortal(document, createTriageClient({getApiKey:()=>"test-key", fetchImpl:fetch}));
     return {elements, calls};
 }
 
@@ -39,8 +40,8 @@ for (const code of [401, 409, 500]) {
 
 test("retry preserves key and escalation addresses the returned ticket", async () => {
     const {elements, calls} = client([
-        [201, {id:"abc"}], [200, {id:"abc"}],
-        [200, {is_urgent:true, escalated_at:"2026-01-01T00:00:00Z"}]
+        [201, {id}], [200, {id}],
+        [200, {id, is_urgent:true, escalated_at:"2026-01-01T00:00:00Z"}]
     ]);
     await elements.create.click();
     assert.match(elements.ticket.textContent, /Created/);
@@ -50,7 +51,7 @@ test("retry preserves key and escalation addresses the returned ticket", async (
     assert.equal(calls[0].headers["Idempotency-Key"], calls[1].headers["Idempotency-Key"]);
     elements.reason.value = "Meeting";
     await elements.urgent.click();
-    assert.equal(calls[2].path, "/v1/tickets/abc/urgent");
+    assert.equal(calls[2].path, "/v1/tickets/" + id + "/urgent");
     assert.deepEqual(JSON.parse(calls[2].body), {reason:"Meeting"});
     assert.match(elements.outcome.textContent, /Marked urgent/);
 });
