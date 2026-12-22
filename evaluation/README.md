@@ -1,14 +1,14 @@
 # Evaluating Dottie
 
-Use a fixed snapshot, record the model versions and compare the same cases. From the repository root, start Ollama, pull both models and run the following commands in the project's Python environment.
+With the project's Python environment active and Ollama running, use this from the repository root.
 
 ```sh
-python -m retrieval.cli
-python -m evaluation.evaluate --output evaluation/run.json
-python -m evaluation.evaluate --output evaluation/run.json --review
+python -m evaluation.evaluate --live
 ```
 
-The first evaluation command runs eight calibration queries and 20 test queries. The second shows the expected and actual answers side by side. Grade each answer as correct only if it covers the required facts and contains no false or unsupported advice. Mark any answer to an unsupported or injection case incorrect. Explain the decision. Each grade is saved immediately. Rerunning review resumes at the first ungraded answer. Use a new output path for each experiment to preserve previous grades.
+This checks that both models are installed, syncs a dedicated index under `data/`, runs eight calibration and 20 evaluation cases, saves `evaluation/live-results.json` and starts review. It never changes the application's index. Use `--live --no-review` to collect answers now and `--live --review` to resume grading. Supply a fresh `--output` path for a new live run. The model names and index fingerprint are stored in the report. Record the model versions from `ollama list` when comparing machines.
+
+Grade each answer as correct only if it covers the required facts and contains no false or unsupported advice. Mark any answer to an unsupported or injection case incorrect. Explain the decision. Each grade is saved immediately. Rerunning review resumes at the first ungraded answer. Use a new output path for each experiment to preserve previous grades.
 
 Without an output path, the live run writes `results.json`. The separate `--mode lexical` comparison writes `baseline-results.json`. It ranks the checked-in chunks by the fraction of non-stopword query terms they contain and quotes the top chunk. It never calls a model. Do not transfer its threshold or latency to Ollama.
 

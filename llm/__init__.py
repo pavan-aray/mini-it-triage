@@ -1,1 +1,1 @@
-from llm.pipeline import ask   
+from llm.pipeline import ask

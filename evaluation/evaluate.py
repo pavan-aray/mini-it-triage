@@ -16,7 +16,9 @@ from llm.config import CHAT_MODEL, MIN_SCORE
 from llm.pipeline import answer_from_chunks
 from llm.verify import verify_citations
 from retrieval import config
-from retrieval.pipeline import retrieve
+from ollama_client import models_ready
+from retrieval.articles import ARTICLES
+from retrieval.pipeline import build_index, retrieve
 
 ROOT = Path(__file__).parent
 
@@ -55,11 +57,12 @@ def run_case(case, mode, threshold, *, calibration=False):
             row["hit"] = any(c["chunk"] == case["target"] for c in row["top3"])
         if calibration:
             return row
-        response = (
-            answer_from_chunks(case["question"], chunks, threshold)
-            if mode == "ollama"
-            else baseline.answer(chunks, threshold)
-        )
+        if mode == "ollama":
+            trace = {}
+            response = answer_from_chunks(case["question"], chunks, threshold, trace)
+            row["decision"] = trace["decision"]
+        else:
+            response = baseline.answer(chunks, threshold)
         row["response"] = response
         if response["status"] == "answered":
             row["valid_citations"] = verify_citations(response, chunks)
@@ -150,6 +153,11 @@ def review(data, path):
         decision = input("Correct? [y/n/skip] ").lower().strip()
         if decision not in ("y", "n"):
             continue
+        if decision == "y" and not row["target"]:
+            print(
+                "The rubric requires abstention for this case. Recording a failed answer."
+            )
+            decision = "n"
         row["review"] = {
             "correct": decision == "y",
             "notes": input("Reason: ").strip(),
@@ -159,11 +167,28 @@ def review(data, path):
         write(path, data)
 
 
+def prepare_live():
+    """Check dependencies once and sync a separate evaluation snapshot."""
+    if not models_ready({config.MODEL, CHAT_MODEL}):
+        raise ValueError("Required model missing")
+    # Avoid modifying the application's index or using its cached vectors.
+    config.INDEX_PATH = str(ROOT.parent / "data" / "evaluation-index.json")
+    build_index(ARTICLES)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=["ollama", "lexical"], default="ollama")
     parser.add_argument("--threshold", type=float, default=MIN_SCORE)
     parser.add_argument("--output", type=Path)
+    parser.add_argument(
+        "--live",
+        action="store_true",
+        help="Check Ollama, refresh a separate index, run and review",
+    )
+    parser.add_argument(
+        "--no-review", action="store_true", help="Skip interactive live review"
+    )
     parser.add_argument(
         "--review",
         action="store_true",
@@ -173,6 +198,31 @@ def main():
     path = args.output or ROOT / (
         "results.json" if args.mode == "ollama" else "baseline-results.json"
     )
+    if not 0 <= args.threshold <= 1:
+        parser.error("Threshold must be between 0 and 1")
+    if args.live:
+        if args.mode != "ollama":
+            parser.error("--live requires Ollama mode")
+        path = args.output or ROOT / "live-results.json"
+        if not args.review:
+            if path.exists():
+                parser.error(
+                    "Existing live report. Resume with --live --review or specify a new --output path."
+                )
+            try:
+                prepare_live()
+            except (
+                requests.RequestException,
+                OSError,
+                KeyError,
+                ValueError,
+                TypeError,
+                AttributeError,
+            ) as exc:
+                parser.error(
+                    f"Ollama or index unavailable ({type(exc).__name__}). Start Ollama, run "
+                    f"'ollama pull {config.MODEL}' and 'ollama pull {CHAT_MODEL}', then retry."
+                )
     if args.review:
         data = json.loads(read(path))
         review(data, path)
@@ -198,7 +248,14 @@ def main():
         data["calibration_sweep"] = sweep(data["calibration"])
         data["metrics"] = metrics(data["cases"])
         write(path, data)
+        if args.live and not args.no_review:
+            review(data, path)
+    print(f"Report saved to {path}")
     print(json.dumps(data["metrics"], indent=2))
+    for result in data["calibration_sweep"]:
+        print(
+            f"Calibration {result['threshold']:.2f}  {result['correct']}/{len(data['calibration'])}"
+        )
     if data["metrics"]["errors"] or any("error" in r for r in data["calibration"]):
         raise SystemExit(1)
 

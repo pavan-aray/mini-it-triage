@@ -64,3 +64,79 @@ def test_calibration_boundary(score, correct):
     rows = [{"target": "account-setup#2", "top3": [{"score": score}], "hit": True}]
     at_default = next(r for r in sweep(rows) if r["threshold"] == 0.55)
     assert at_default["correct"] == correct
+
+
+def test_live_preflight_preserves_reports_on_outage(tmp_path, monkeypatch):
+    from evaluation.evaluate import main
+
+    path = tmp_path / "live.json"
+    monkeypatch.setattr("sys.argv", ["evaluate", "--live", "--output", str(path)])
+    with (
+        patch("evaluation.evaluate.models_ready", return_value=False),
+        pytest.raises(SystemExit) as stop,
+    ):
+        main()
+    assert stop.value.code == 2
+    assert not path.exists()
+
+
+def test_live_run_and_review_without_regenerating(tmp_path, monkeypatch):
+    from evaluation import evaluate
+    from retrieval import config
+
+    path = tmp_path / "live.json"
+    root = tmp_path / "evaluation"
+    root.mkdir()
+    for name in ["dataset.json", "calibration.json"]:
+        (root / name).write_bytes((ROOT / name).read_bytes())
+    monkeypatch.setattr(evaluate, "ROOT", root)
+    monkeypatch.setattr(config, "INDEX_PATH", "unused")
+    argv = ["evaluate", "--live", "--output", str(path)]
+    monkeypatch.setattr("sys.argv", argv + ["--no-review"])
+    chunks = [
+        {
+            "source_id": "account-setup",
+            "chunk_index": 2,
+            "score": 0.8,
+            "text": "15-minute token",
+        }
+    ]
+    answer = {
+        "status": "answered",
+        "steps": ["15-minute token [1]"],
+        "citations": [
+            {
+                "source_id": "account-setup",
+                "chunk_index": 2,
+                "excerpt": "15-minute token",
+            }
+        ],
+    }
+    with (
+        patch("evaluation.evaluate.models_ready", return_value=True),
+        patch(
+            "retrieval.pipeline.embed_texts",
+            side_effect=lambda texts: [[1] for _ in texts],
+        ),
+        patch("evaluation.evaluate.retrieve", return_value=chunks) as retriever,
+        patch(
+            "llm.pipeline.chat",
+            side_effect=[answer] + [{"status": "insufficient_evidence"}] * 19,
+        ) as chat,
+    ):
+        evaluate.main()
+        report = json.loads(path.read_text())
+        assert report["metrics"]["answer_correctness"] is None
+        assert len(report["calibration_sweep"]) == 5
+        assert report["cases"][0]["decision"] == "verified"
+        monkeypatch.setattr("sys.argv", argv + ["--review"])
+        with patch("builtins.input", side_effect=["y", "15 minutes"]):
+            evaluate.main()
+        assert retriever.call_count == 28 and chat.call_count == 20
+        assert json.loads(path.read_text())["metrics"]["answer_correctness"] == 1
+        monkeypatch.setattr("sys.argv", argv)
+        with pytest.raises(SystemExit):
+            evaluate.main()
+        assert (
+            json.loads(path.read_text())["cases"][0]["review"]["notes"] == "15 minutes"
+        )

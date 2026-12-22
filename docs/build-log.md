@@ -116,3 +116,69 @@ The Python suite passed 44 checks against temporary PostgreSQL. A test trigger c
 ### Limitations and trade-offs
 
 Tests use a simulated DOM. A connected browser was unavailable for interactive verification. A shared API key does not identify individual employees. Ticket closure is a stored state with no new close endpoint.
+
+## Task 09 — Request diagnostics and reliability
+
+### Problem
+
+An employee reporting a failed answer could have seen a weak match, a broken index or an unavailable service. Existing errors gave little evidence.
+
+### Implementation
+
+Middleware creates a request ID and logs a JSON event with route, status, latency and retrieval decisions. Errors share a safe response shape. Readiness checks dependencies separately from liveness. Database and Ollama operations have timeouts and at most one retry for eligible failures.
+
+### Why I chose this approach
+
+Route templates and a fixed field list keep ticket data and credentials out of logs. Retrying connection establishment avoids replaying a database transaction after an uncertain commit.
+
+### Tests and observed results
+
+Ran the Python suite including the PostgreSQL ticket lab. All 54 tests passed. New checks cover log privacy, correlation, corrupt index files, readiness, timeouts, retry limits and safe 500 and 503 responses.
+
+### Limitations and trade-offs
+
+The readiness probe checks model installation without running inference. Read timeouts apply per attempt. Logs go to stderr and require external collection for historical searches.
+
+## Task 07 follow-up — Run and review a live benchmark
+
+### Problem
+
+A disconnected Ollama server produced 28 connection failures and no gradeable answers. Re-running a benchmark could overwrite prior review work.
+
+### Implementation
+
+The `--live` command checks both models, syncs an isolated index, records each decision, prints calibration counts and saves the report before interactive grading. Existing reports require a fresh path or review mode.
+
+### Why I chose this approach
+
+Keep inference, service errors and reviewer judgement separate. A reviewer can resume without paying the latency cost of another generation pass.
+
+### Tests and observed results
+
+All 56 Python checks passed, including a simulated 28-query run and a resumed review with zero extra model calls. The offline rerun retrieved 12/12 targets and returned seven extracts. A fresh connection attempt recorded 20 test and eight calibration connection errors in the live-mode diagnostic report. The new preflight caught the outage before running the batch.
+
+### Limitations and trade-offs
+
+The simulated test verifies control flow. Real response quality and semantic calibration still require a reachable Ollama with both models installed.
+
+## Task 10 — Containers and CI
+
+### Problem
+
+Local environments differed in runtime packages, database setup and whether data survived service replacement.
+
+### Implementation
+
+Separated runtime and test dependencies. Added a non-root Python image, a Compose stack with PostgreSQL 16 and named volumes, a startup migration step and a disposable persistence test. CI runs the suites and recreates the containers on a standard Linux runner.
+
+### Why I chose this approach
+
+The browser and API share one origin. The host keeps its Ollama models, and the test job can exercise ticket persistence without inference or credentials from the repository.
+
+### Tests and observed results
+
+Installed the declared development dependencies in an isolated directory. All 56 Python tests and five Node tests passed. Parsed both YAML files. A real Uvicorn and PostgreSQL restart preserved a ticket, its urgency timestamp and the original creation key. The log check found no synthetic ticket values or credentials.
+
+### Limitations and trade-offs
+
+Docker is absent in the development workspace. Actual container recreation and a hosted CI run remain unverified. The account-wide Actions allowance was unavailable. This branch push does not start the workflow.
