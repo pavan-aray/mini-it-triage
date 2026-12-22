@@ -1,0 +1,36 @@
+name: Triage checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: triage-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-dev.txt
+      - name: Run API, retrieval, evaluation and PostgreSQL tests
+        run: python -m pytest -q tests retrieval exercises/ticket_creation_checks.py --postgresql-exec="$(pg_config --bindir)/pg_ctl"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: node --test tests/client.test.cjs
+      - name: Verify ticket and index persistence across container recreation
+        run: python scripts/check_compose.py

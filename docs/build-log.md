@@ -160,3 +160,25 @@ All 56 Python checks passed, including a simulated 28-query run and a resumed re
 ### Limitations and trade-offs
 
 The simulated test verifies control flow. Real response quality and semantic calibration still require a reachable Ollama with both models installed.
+
+## Task 10 — Containers and CI
+
+### Problem
+
+Local environments differed in runtime packages, database setup and whether data survived service replacement.
+
+### Implementation
+
+Separated runtime and test dependencies. Added a non-root Python image, a Compose stack with PostgreSQL 16 and named volumes, a startup migration step and a disposable persistence test. CI runs the suites and recreates the containers on a standard Linux runner.
+
+### Why I chose this approach
+
+The browser and API share one origin. The host keeps its Ollama models, and the test job can exercise ticket persistence without inference or credentials from the repository.
+
+### Tests and observed results
+
+Installed the declared development dependencies in an isolated directory. All 56 Python tests and five Node tests passed. Parsed both YAML files. A real Uvicorn and PostgreSQL restart preserved a ticket, its urgency timestamp and the original creation key. The log check found no synthetic ticket values or credentials.
+
+### Limitations and trade-offs
+
+Docker is absent in the development workspace. Actual container recreation and a hosted CI run remain unverified. The account-wide Actions allowance was unavailable. This branch push does not start the workflow.

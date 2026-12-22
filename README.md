@@ -2,18 +2,40 @@
 
 Mini IT Triage is a local help-desk demo built with FastAPI, Ollama, and PostgreSQL. Ask a question about a synthetic knowledge base, review the model's troubleshooting steps and source excerpts, and create a follow-up ticket. The browser and API use the same backend.
 
-## Run locally
+## Run with Docker Compose
+
+For a local Windows demo, start Docker Desktop and Ollama with both models installed. In PowerShell at the project root, set a local API key and a separate database password. Use the same database password on subsequent starts because the database volume persists.
+
+```powershell
+$env:MINI_TRIAGE_API_KEY = Read-Host "Local API key"
+$env:POSTGRES_PASSWORD = Read-Host "Local database password"
+docker compose up -d --build --wait
+docker compose exec api python -m retrieval.cli
+Invoke-RestMethod http://127.0.0.1:8000/ready
+```
+
+Open the [browser demo](http://127.0.0.1:8000/static/index.html). Compose starts FastAPI and PostgreSQL. It applies the schema and migrations at startup. The API uses [host.docker.internal](https://docs.docker.com/desktop/features/networking/networking-how-tos/) for host Ollama. If readiness fails, check `docker compose logs api`, `ollama list` and [Ollama network settings](https://docs.ollama.com/faq). Keep the service private. A container cannot use its own localhost to reach the host.
+
+The knowledge volume starts with the bundled index. Run the retrieval command above to sync changed articles after rebuilding. `docker compose down` preserves the database and index. Avoid deleting volumes that contain tickets you need.
+
+### CI and persistence
+
+Run `python scripts/check_compose.py` with Docker running. It uses its own temporary project, random port and credentials. It creates and escalates a ticket, recreates both containers, verifies the saved ticket, timestamp, idempotent retry and knowledge volume, then cleans up that project. It needs no Ollama models.
+
+The [CI workflow](.github/workflows/ci.yml) runs Python, PostgreSQL, Node and Compose checks on pull requests targeting main and pushes to main. A single Ubuntu job has a ten-minute timeout and cancels superseded runs. For a private repository check [account usage](https://github.com/settings/billing/usage) before running it. The timeout caps each job and cannot guarantee a free monthly total.
+
+## Run locally without Docker
 
 You’ll need Python 3.12, Ollama, and PostgreSQL with `psql` and `createdb` available. Start the Ollama desktop app or run `ollama serve` in a separate terminal. Then run these commands in PowerShell from the repository root.
 
 ```powershell
 py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt requests
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 ollama pull nomic-embed-text
 ollama pull llama3.2
 ```
 
-The app uses Ollama on port `11434`. The extra `requests` install supplies the HTTP client used by the Ollama modules.
+The app uses Ollama on port `11434`.
 
 Create the local database once and apply the ticket schema. Replace `YOUR_PASSWORD` with your local PostgreSQL password.
 
@@ -83,7 +105,8 @@ The index builder checks hashes and chunk text, reuses unchanged sources and rem
 ## Run the checks
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q tests/test_health.py exercises/ticket_creation_checks.py
+.\.venv\Scripts\python.exe -m pytest -q tests retrieval exercises/ticket_creation_checks.py
+node --test tests/client.test.cjs
 ```
 
 The ticket checks use a temporary PostgreSQL server and cover the unique key, sequential replay, changed-payload conflict, and concurrent retries. See the [build log](docs/build-log.md) for recorded results and the [ticket lab](docs/ticket-lab.md) for the implementation walkthrough.
