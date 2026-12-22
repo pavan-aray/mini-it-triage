@@ -8,6 +8,11 @@ from llm.pipeline import ask
 import requests
 
 
+@pytest.fixture(autouse=True)
+def judge_mode(monkeypatch):
+    monkeypatch.setenv("TRIAGE_ANSWER_MODE", "judge")
+
+
 @pytest.fixture
 def ask_app(monkeypatch):
     monkeypatch.setenv("MINI_TRIAGE_API_KEY", "ask-test-key")

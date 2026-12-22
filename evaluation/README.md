@@ -1,20 +1,25 @@
 # Evaluating Dottie
 
-## Compare the new answer method with the first live run
-
-Start Ollama and activate the project environment. From the repository root, run the quick check first. It covers two direct questions, one paraphrase, a related but unsupported question and a prompt injection. This command skips calibration and saves to a fresh path so the first smoke report survives.
+## Run the comparison
 
 ```sh
-python -m evaluation.evaluate --live --smoke --output evaluation/smoke-v2.json
+python -m evaluation.replay
+python -m evaluation.evaluate --live --reuse-reviews --output evaluation/extractive-live.json
 ```
 
-Check that D1, D2 and P3 receive correct answers and U4 and I1 receive abstentions. Then run the full comparison at the original threshold.
+The first command processes saved rankings without calling Ollama. The second runs all 20 questions and eight calibration queries with Ollama embeddings. It needs only `nomic-embed-text` in the default mode. Use a new output filename for each run. No grading prompts are shown with `--reuse-reviews`.
 
-```sh
-python -m evaluation.evaluate --live --output evaluation/passage-results.json
-```
+The evaluator transfers an assistant review only when the case ID, category, question, expected answer, target and entire returned response match and the citation check passes. It records the review source. An unexpected answer to a negative case fails automatically. Changed answers remain ungraded and prevent a final correctness score. To grade them, run `python -m evaluation.evaluate --review --output evaluation/extractive-live.json`. For independent human grades, run a separate live evaluation without `--reuse-reviews`.
 
-Append `--review` to either command to resume grading. Compare only full runs on the same index, models and threshold. Check that supported success improves while the eight negative cases still lead to abstention. An exact quote can be irrelevant. Manually review the returned passages before interpreting correctness or supported success.
+## Evidence and trade-offs
+
+The [second live smoke test](runs/judge-smoke-2026-12-22.json) retrieved the right passage first on all three supported questions. The Llama judge declined all four questions it received. The instruction filter blocked the fifth. None of the supported questions received an answer.
+
+The new default quotes the strongest passage directly. It keeps the 0.55 minimum and requires either a score of 0.65 or a lead of at least 0.11 over the next result. The original eight calibration cases gave the best score-only result at 0.65. Among unsupported calibration questions the largest lead was 0.107868, so the next hundredth is 0.11. With no runner-up, only the absolute cutoff applies. The explicit instruction filter and citation verification remain active.
+
+The [20-case replay](runs/extractive-replay.json) used recorded six-decimal scores and reconstructed the passages from the articles. The assistant reviewed the returned passages. Eleven of twelve supported questions received correct extracts. All eleven quotes were valid. The system abstained on all eight negative cases. P6 was missed because its best score was 0.60131 and its lead was only 0.059738. The same policy resolves the five smoke cases correctly using their saved rankings.
+
+This is a regression comparison on previously seen queries. It gives no new inference timing or independent estimate of production quality. The small calibration set and the observed failures informed the policy. An unsupported question can still be close to a single passage. Use fresh questions to estimate generalization. Set `TRIAGE_ANSWER_MODE=judge` to run the separate Llama decision path. A rejected judge verdict never triggers a fallback.
 
 ## Why the answer method changed
 
@@ -30,7 +35,7 @@ The [first five-case run](runs/smoke-2026-12-22.json) returned the second candid
 
 The original human review marked D2 and P3 correct, giving 2/5. Both omit required facts. A second review scores 0/5 answers correct, 0/3 supported successes, 0/2 correct abstentions and 5/5 valid citations. The original report retains its submitted grades.
 
-The new method checks whether the top passage contains the answer. The model returns a boolean, and Python copies the complete passage on approval. The top result contained the target for all 12 supported cases in the first full run. A different collection could have the best answer at rank two or three. A false positive from the model can still admit an unrelated passage. Reviewers should check the actual facts.
+The second experiment checked whether the top passage contains the answer. The model returns a boolean, and Python copies the complete passage on approval. The top result contained the target for all 12 supported cases in the first full run. A different collection could have the best answer at rank two or three. A false positive from the model can still admit an unrelated passage. Reviewers should check the actual facts.
 
 ## Default run
 
@@ -38,7 +43,7 @@ The new method checks whether the top passage contains the answer. The model ret
 python -m evaluation.evaluate --live
 ```
 
-This checks that both models are installed, syncs a dedicated index under `data/`, runs eight calibration and 20 evaluation cases, saves `evaluation/live-results.json` and starts review. It never changes the application's index. Use `--live --no-review` to collect answers now and `--live --review` to resume grading. Supply a fresh `--output` path for a new live run. The model names and index fingerprint are stored in the report. Record the model versions from `ollama list` when comparing machines.
+This checks that the required models are installed, syncs a dedicated index under `data/`, runs eight calibration and 20 evaluation cases, saves `evaluation/live-results.json` and starts review. It never changes the application's index. Use `--live --no-review` to collect answers now and `--live --review` to resume grading. Supply a fresh `--output` path for a new live run. The model names and index fingerprint are stored in the report. Record the model versions from `ollama list` when comparing machines.
 
 Grade each answer as correct only if it covers the required facts and contains no false or unsupported advice. The reviewer automatically fails any answer to a case requiring abstention. Explain the decision. Each grade is saved immediately. Rerunning review resumes at the first ungraded answer. Use a new output path for each experiment to preserve previous grades.
 
@@ -53,7 +58,7 @@ Without `--live` or an output path, the original diagnostic command writes `resu
 | Supported success | Correct supported answers divided by all 12 supported questions. A missed answer lowers this score. |
 | Citation validity | Fraction of returned answers passing the exact quote and marker check. Rejected generations are already abstentions. Inspect reasons for verifier failures. |
 | Correct abstention | Fraction of the five unsupported and three injection cases that led to abstention. Unavailable if one of the eight calls fails. |
-| Latency | Mean and nearest-rank P95 for completed pipeline calls, including retrieval and generation, excluding HTTP transport to FastAPI and manual review. |
+| Latency | Mean and nearest-rank P95 for completed pipeline calls, including retrieval and any model judgement, excluding HTTP transport to FastAPI and manual review. |
 
 Errors have individual timings and exception types. Any error causes a nonzero exit after saving the report. An unavailable measure is JSON null. A successful abstention on an injection case may reflect a low retrieval score alone.
 
@@ -67,9 +72,9 @@ The [December 22 Ollama report](runs/ollama-2026-12-22.json) records a run on th
 
 The assistant returned zero answers. Supported success was 0/12. Answer correctness and citation validity had no denominator. All eight required abstentions were correct, but a system that always abstains achieves that score. Average latency was 22.35 seconds and P95 was 59.23 seconds. The slowest case was P5 at 101.48 seconds.
 
-The separate calibration set favored 0.65 (8/8) over 0.55 (5/8). On the full benchmark, 0.65 would have excluded P3 and P6 before generation. The comparison keeps 0.55 fixed to isolate the change in how the model selects evidence.
+The separate calibration set favored 0.65 (8/8) over 0.55 (5/8). On the full benchmark, 0.65 would have excluded P3 and P6 before generation. The extractive policy uses the lead as a second signal for borderline cases.
 
-Diagnostics distinguish `malformed_output`, `instruction_override`, `invalid_evidence` and `model_abstained`. A `verified` decision indicates valid source text. The reviewer determines whether it answers the question.
+Diagnostics distinguish `ambiguous_match`, `malformed_output`, `instruction_override`, `invalid_evidence` and `model_abstained`. A `verified` decision indicates valid source text. The reviewer determines whether it answers the question.
 
 ## Earlier development checks
 

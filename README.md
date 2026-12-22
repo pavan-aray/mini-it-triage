@@ -1,10 +1,10 @@
 # Mini IT Triage
 
-Mini IT Triage is a local help-desk demo built with FastAPI, Ollama, and PostgreSQL. Ask a question about a synthetic knowledge base, review the model's troubleshooting steps and source excerpts, and create a follow-up ticket. The browser and API use the same backend.
+Mini IT Triage is a local help-desk demo built with FastAPI, Ollama, and PostgreSQL. Ask a question about a synthetic knowledge base, review the matching troubleshooting passage and citation, and create a follow-up ticket. The browser and API use the same backend.
 
 ## Run with Docker Compose
 
-For a local Windows demo, start Docker Desktop and Ollama with both models installed. In PowerShell at the project root, set a local API key and a separate database password. Use the same database password on subsequent starts because the database volume persists.
+For a local Windows demo, start Docker Desktop and Ollama with nomic-embed-text installed. In PowerShell at the project root, set a local API key and a separate database password. Use the same database password on subsequent starts because the database volume persists.
 
 ```powershell
 $env:MINI_TRIAGE_API_KEY = Read-Host "Local API key"
@@ -32,7 +32,6 @@ You’ll need Python 3.12, Ollama, and PostgreSQL with `psql` and `createdb` ava
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 ollama pull nomic-embed-text
-ollama pull llama3.2
 ```
 
 The app uses Ollama on port `11434`.
@@ -50,7 +49,7 @@ psql "$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migrations/001_ticket_urgency.
 
 Open the [browser demo](http://127.0.0.1:8000/static/index.html) or [Swagger UI](http://127.0.0.1:8000/docs). Enter the same key in the browser. Use synthetic questions and tickets.
 
-## Model answer
+## Ask a question
 
 In a second PowerShell window, set `$env:MINI_TRIAGE_API_KEY` to the same key and ask the same VPN question used by the retrieval demo. The final command prints the returned JSON.
 
@@ -63,7 +62,7 @@ $result = Invoke-RestMethod -Method Post `
 $result | ConvertTo-Json -Depth 10
 ```
 
-The model uses [Ollama structured outputs](https://docs.ollama.com/capabilities/structured-outputs) to judge whether the highest-ranked passage alone answers the question. On approval, the server returns that short passage verbatim with its citation. A negative or malformed verdict leads to abstention.
+The default extractive method uses Ollama to embed the question and returns an exact knowledge passage when the retrieval scores meet the criteria below. To compare with the previous model judge, install `llama3.2` and set `$env:TRIAGE_ANSWER_MODE = 'judge'` before starting the server or evaluator. In judge mode a negative or malformed model verdict always leads to abstention.
 
 An `answered` response includes steps and citations with a source ID, chunk index, and excerpt. An `insufficient_evidence` response includes a reason. Each step must reference a numbered source with a nonempty, verbatim quote from that exact source and chunk. Failed verification returns an abstention. Reviewers still need to check that the passage answers the question. Ollama connection failures return HTTP 503.
 
@@ -85,7 +84,7 @@ To see idempotency in the browser, create a ticket and select **Retry (same key)
 
 ## How retrieval works
 
-The app splits the [synthetic support articles](retrieval/articles.py) into chunks and stores their embeddings and source metadata in a [JSON index](retrieval/index.json) included in the repo. Each question is embedded with `nomic-embed-text`, ranked by cosine similarity, and checked against a minimum score of `0.55`. The evaluator records the top three matches. Only the top passage goes to `llama3.2`. A narrow check rejects explicit attempts to override instructions before the chat call.
+The app splits the [synthetic support articles](retrieval/articles.py) into chunks and stores their embeddings and source metadata in a [JSON index](retrieval/index.json) included in the repo. Each question is embedded with `nomic-embed-text`, ranked by cosine similarity, and checked against a minimum score of `0.55`. The evaluator records the top three matches. In extractive mode the top score must also reach 0.65 or exceed the runner-up by at least 0.11. The lead helps distinguish a clear match from a weak cluster. The server rejects explicit instruction overrides and verifies quotes in both modes. A high retrieval score can still select an unrelated passage.
 
 Run `.\.venv\Scripts\python.exe -m retrieval.cli` to print the ranked matches for the demo question. After editing an article, run this command to rebuild the index.
 
@@ -106,11 +105,17 @@ The ticket checks use a temporary PostgreSQL server and cover the unique key, se
 
 ## Evaluate answer quality
 
-See the [evaluation guide](evaluation/README.md) for the 20-case benchmark, separate calibration set, scoring rubric and recorded failures. With Ollama running, try `python -m evaluation.evaluate --live --smoke --output evaluation/smoke-v2.json` first. Run the full comparison with `python -m evaluation.evaluate --live --output evaluation/passage-results.json`. Add `--review` to the same command to resume grading. This does not require PostgreSQL, Docker or the API server.
+Run `python -m evaluation.replay` to repeat the [recorded comparison](evaluation/runs/extractive-replay.json) without inference. For a fresh 20-case run with Ollama, use the following command.
+
+```powershell
+python -m evaluation.evaluate --live --reuse-reviews --output evaluation/extractive-live.json
+```
+
+This runs without prompts and reuses prior assistant reviews only for identical questions, rubrics and responses. Changed answers remain ungraded. The [evaluation guide](evaluation/README.md) explains the limits of this comparison.
 
 ## Investigating failed requests
 
-`GET /health` only checks that the process responds. `GET /ready` checks API key configuration, the ticket schema, a usable index and both installed Ollama models. Readiness returns 503 when a dependency is unavailable.
+`GET /health` only checks that the process responds. `GET /ready` checks API key configuration, the ticket schema, a usable index and the models required for the selected mode. Readiness returns 503 when a dependency is unavailable.
 
 Match the `X-Request-ID` response header or the error body's `request_id` to the JSON log on stderr. Check the route, latency and status. For answers, inspect the retrieval score and decision to distinguish a weak match, model abstention, invalid evidence and an outage. The logger omits query strings, bodies, credentials and exception messages. Start Uvicorn with `--no-access-log` to avoid duplicate raw URL logs.
 

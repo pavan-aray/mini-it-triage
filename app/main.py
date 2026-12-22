@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.database import connect
 from app.observability import install
-from llm.config import CHAT_MODEL
+from llm.config import required_models
 from llm.pipeline import ask as llm_ask
 from ollama_client import models_ready
 from retrieval.config import MODEL
@@ -181,7 +181,7 @@ def ready(request: Request):
         request.state.failure = "index"
         raise HTTPException(503, "Knowledge index unavailable")
     try:
-        available = models_ready({CHAT_MODEL, MODEL})
+        available = models_ready(set(required_models(MODEL)))
     except (KeyError, ValueError, TypeError, AttributeError):
         available = False
     if not available:

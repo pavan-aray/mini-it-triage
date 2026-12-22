@@ -9,6 +9,11 @@ from llm.verify import verify_citations
 from retrieval.articles import ARTICLES
 from retrieval.chunking import chunk_text
 
+@pytest.fixture(autouse=True)
+def judge_mode(monkeypatch):
+    monkeypatch.setenv("TRIAGE_ANSWER_MODE", "judge")
+
+
 # Only use recorded retrieval outputs as inputs. The answerability verdicts
 # below are simulated, so these tests do not measure the model's accuracy.
 ROWS = {

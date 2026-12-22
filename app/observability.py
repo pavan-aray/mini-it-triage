@@ -24,6 +24,8 @@ if not logger.handlers:
 RAG_FIELDS = (
     "retrieved_chunks",
     "top_score",
+    "score_lead",
+    "answer_method",
     "answer_status",
     "citations_verified",
     "decision",
