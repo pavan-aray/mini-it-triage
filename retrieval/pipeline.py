@@ -3,7 +3,14 @@ import hashlib
 from retrieval.chunking import chunk_text
 from retrieval.embedding import embed_query, embed_texts
 from retrieval.scoring import rank, score_chunks
-from retrieval.store import get_source_hashes, index_exists, load_index, save_index
+from retrieval.store import (
+    IndexUnavailable,
+    get_source_hashes,
+    index_exists,
+    load_index,
+    save_index,
+    valid_index,
+)
 
 
 def content_hash(text: str) -> str:
@@ -48,6 +55,8 @@ def build_index(articles: dict[str, dict]) -> None:
         vectors = embed_texts([c["text"] for c in pending])
         for chunk, vector in zip(pending, vectors, strict=True):
             chunk["embedding"] = vector
+    if not valid_index(retained + pending):
+        raise IndexUnavailable("Invalid embedding batch")
     save_index(retained + pending)
 
 
@@ -55,4 +64,7 @@ def retrieve(query: str, top_k: int = 3) -> list[dict]:
     index = load_index() if index_exists() else []
     if not index:
         return []
-    return rank(score_chunks(embed_query(query), index), top_k)
+    vector = embed_query(query)
+    if len(vector) != len(index[0]["embedding"]):
+        raise IndexUnavailable("Incompatible embedding dimensions")
+    return rank(score_chunks(vector, index), top_k)

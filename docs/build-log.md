@@ -116,3 +116,25 @@ The Python suite passed 44 checks against temporary PostgreSQL. A test trigger c
 ### Limitations and trade-offs
 
 Tests use a simulated DOM. A connected browser was unavailable for interactive verification. A shared API key does not identify individual employees. Ticket closure is a stored state with no new close endpoint.
+
+## Task 09 — Request diagnostics and reliability
+
+### Problem
+
+An employee reporting a failed answer could have seen a weak match, a broken index or an unavailable service. Existing errors gave little evidence.
+
+### Implementation
+
+Middleware creates a request ID and logs a JSON event with route, status, latency and retrieval decisions. Errors share a safe response shape. Readiness checks dependencies separately from liveness. Database and Ollama operations have timeouts and at most one retry for eligible failures.
+
+### Why I chose this approach
+
+Route templates and a fixed field list keep ticket data and credentials out of logs. Retrying connection establishment avoids replaying a database transaction after an uncertain commit.
+
+### Tests and observed results
+
+Ran the Python suite including the PostgreSQL ticket lab. All 54 tests passed. New checks cover log privacy, correlation, corrupt index files, readiness, timeouts, retry limits and safe 500 and 503 responses.
+
+### Limitations and trade-offs
+
+The readiness probe checks model installation without running inference. Read timeouts apply per attempt. Logs go to stderr and require external collection for historical searches.

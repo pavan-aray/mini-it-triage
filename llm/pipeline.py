@@ -9,20 +9,41 @@ def abstain(reason: str) -> dict:
     return {"status": "insufficient_evidence", "reason": reason}
 
 
-def answer_from_chunks(query: str, chunks: list[dict], min_score: float) -> dict:
+def answer_from_chunks(
+    query: str, chunks: list[dict], min_score: float, diagnostics: dict | None = None
+) -> dict:
     """Apply the same gate and generation rules to live and evaluation requests."""
+    info = diagnostics if diagnostics is not None else {}
+    info.update(
+        retrieved_chunks=len(chunks),
+        top_score=round(chunks[0]["score"], 4) if chunks else None,
+        citations_verified=False,
+        answer_status="insufficient_evidence",
+    )
     if not chunks:
+        info["decision"] = "empty_index"
         return abstain("No knowledge sources were found.")
     if chunks[0]["score"] < min_score:
+        info["decision"] = "low_score"
         return abstain("The closest source is below the retrieval threshold.")
 
+    info.update(decision="generation", answer_status="error")
     answer = chat(build_messages(query, chunks))
     if isinstance(answer, dict) and answer.get("status") == "insufficient_evidence":
+        info.update(decision="model_abstained", answer_status="insufficient_evidence")
         return abstain("The retrieved sources do not answer this question.")
     if not verify_citations(answer, chunks):
+        info.update(decision="invalid_evidence", answer_status="insufficient_evidence")
         return abstain("The answer could not be verified against the sources.")
+    info.update(decision="verified", answer_status="answered", citations_verified=True)
     return answer
 
 
-def ask(query: str, top_k: int = 3) -> dict:
-    return answer_from_chunks(query, retrieve(query, top_k=top_k), MIN_SCORE)
+def ask(query: str, top_k: int = 3, *, diagnostics: dict | None = None) -> dict:
+    if diagnostics is not None:
+        diagnostics.update(
+            decision="retrieval", answer_status="error", citations_verified=False
+        )
+    return answer_from_chunks(
+        query, retrieve(query, top_k=top_k), MIN_SCORE, diagnostics
+    )

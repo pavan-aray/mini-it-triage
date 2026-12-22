@@ -23,7 +23,7 @@ $env:DATABASE_URL = 'postgresql://postgres:YOUR_PASSWORD@127.0.0.1:5432/mini_it_
 $env:MINI_TRIAGE_API_KEY = Read-Host "Enter a local API key"
 psql "$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f db/schema.sql
 psql "$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migrations/001_ticket_urgency.sql
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
 Open the [browser demo](http://127.0.0.1:8000/static/index.html) or [Swagger UI](http://127.0.0.1:8000/docs). Enter the same key in the browser. Use synthetic questions and tickets.
@@ -91,3 +91,11 @@ The ticket checks use a temporary PostgreSQL server and cover the unique key, se
 ## Evaluate answer quality
 
 See the [evaluation guide](evaluation/README.md) for the 20-case benchmark, separate calibration set, scoring rubric and recorded failures. Run `python -m evaluation.evaluate` with Ollama, then `python -m evaluation.evaluate --review` to grade returned answers.
+
+## Investigating failed requests
+
+`GET /health` only checks that the process responds. `GET /ready` checks API key configuration, the ticket schema, a usable index and both installed Ollama models. Readiness returns 503 when a dependency is unavailable.
+
+Match the `X-Request-ID` response header or the error body's `request_id` to the JSON log on stderr. Check the route, latency and status. For answers, inspect the retrieval score and decision to distinguish a weak match, model abstention, invalid evidence and an outage. The logger omits query strings, bodies, credentials and exception messages. Start Uvicorn with `--no-access-log` to avoid duplicate raw URL logs.
+
+PostgreSQL has a three-second connection timeout, five-second statement timeout and two-second lock timeout. Only connection establishment can retry once. Ollama uses a three-second connection timeout and read timeouts of 30 seconds for embeddings and 60 seconds for chat. Transient failures retry once. Set `OLLAMA_BASE_URL` or `INDEX_PATH` to override the local defaults.

@@ -1,18 +1,31 @@
+import math
+
 import requests
-from retrieval.config import OLLAMA_URL, MODEL
+
+from ollama_client import post
+from retrieval.config import MODEL
+
+
+def valid_vector(vector):
+    return (
+        isinstance(vector, list)
+        and any(vector)
+        and all(type(x) in (float, int) and math.isfinite(x) for x in vector)
+    )
 
 
 def embed_texts(texts: list[str]) -> list[list[float]]:
-    """Send a batch of strings to Ollama, get back one vector each."""
-    resp = requests.post(
-        OLLAMA_URL,
-        json={"model": MODEL, "input": texts},
-        timeout=60,
-    )
-    resp.raise_for_status()
-    return resp.json()["embeddings"]
+    result = post("/api/embed", {"model": MODEL, "input": texts}, read_timeout=30)
+    vectors = result.get("embeddings")
+    if (
+        not isinstance(vectors, list)
+        or len(vectors) != len(texts)
+        or not all(valid_vector(v) for v in vectors)
+        or len({len(v) for v in vectors}) > 1
+    ):
+        raise requests.RequestException("Invalid embedding batch")
+    return vectors
 
 
 def embed_query(query: str) -> list[float]:
-    """Embed a single user question."""
-    return embed_texts([query])[0]   
+    return embed_texts([query])[0]

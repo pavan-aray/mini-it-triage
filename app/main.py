@@ -1,21 +1,23 @@
-from datetime import datetime
-from typing import Literal
 import hashlib
 import json
 import os
+from datetime import datetime
+from typing import Literal
 from uuid import UUID, uuid4
 
-import psycopg
-from psycopg.rows import dict_row
-import requests
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, ConfigDict
-from llm.pipeline import ask as llm_ask
-from dotenv import load_dotenv
+from psycopg.rows import dict_row
+from pydantic import BaseModel, ConfigDict, Field
 
-load_dotenv()
+from app.database import connect
+from app.observability import install
+from llm.config import CHAT_MODEL
+from llm.pipeline import ask as llm_ask
+from ollama_client import models_ready
+from retrieval.config import MODEL
+from retrieval.store import load_index
 
 
 def _check_api_key(x_api_key: str | None) -> None:
@@ -36,6 +38,7 @@ class TicketCreate(BaseModel):
 
 
 app = FastAPI(title="Mini IT Triage")
+install(app)
 
 
 app.mount("/static", StaticFiles(directory="static"), name="static")
@@ -58,9 +61,7 @@ def create_ticket(
         json.dumps(ticket.model_dump(), sort_keys=True).encode()
     ).hexdigest()
 
-    database_url = os.environ["DATABASE_URL"]
-
-    with psycopg.connect(database_url) as conn:
+    with connect() as conn:
         with conn.cursor() as cur:
             cur.execute(
                 """
@@ -131,7 +132,7 @@ TICKET_FIELDS = (
 @app.get("/v1/tickets/{ticket_id}")
 def get_ticket(ticket_id: UUID, x_api_key: str | None = Header(None)) -> TicketRead:
     _check_api_key(x_api_key)
-    with psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row) as conn:
+    with connect(row_factory=dict_row) as conn:
         row = conn.execute(
             f"SELECT {TICKET_FIELDS} FROM tickets WHERE id = %s", (ticket_id,)
         ).fetchone()
@@ -145,7 +146,7 @@ def mark_urgent(
     ticket_id: UUID, body: Escalation, x_api_key: str | None = Header(None)
 ) -> TicketRead:
     _check_api_key(x_api_key)
-    with psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row) as conn:
+    with connect(row_factory=dict_row) as conn:
         # Hold the row lock until commit. Waiters re-check the committed state.
         row = conn.execute(
             f"SELECT {TICKET_FIELDS} FROM tickets WHERE id = %s FOR UPDATE",
@@ -169,7 +170,28 @@ def mark_urgent(
         return TicketRead(**updated)
 
 
+@app.get("/ready")
+def ready(request: Request):
+    if not os.getenv("MINI_TRIAGE_API_KEY"):
+        request.state.failure = "configuration"
+        raise HTTPException(503, "Service not ready")
+    with connect() as conn:
+        conn.execute(f"SELECT {TICKET_FIELDS} FROM tickets LIMIT 0")
+    if not load_index():
+        request.state.failure = "index"
+        raise HTTPException(503, "Knowledge index unavailable")
+    try:
+        available = models_ready({CHAT_MODEL, MODEL})
+    except (KeyError, ValueError, TypeError, AttributeError):
+        available = False
+    if not available:
+        request.state.failure = "models"
+        raise HTTPException(503, "Required models unavailable")
+    return {"status": "ready"}
+
+
 class AskRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     question: str = Field(min_length=1)
 
 
@@ -187,12 +209,11 @@ class AskResponse(BaseModel):
 
 
 @app.post("/v1/ask")
-def ask_endpoint(req: AskRequest, x_api_key: str | None = Header(None)) -> AskResponse:
+def ask_endpoint(
+    req: AskRequest, request: Request, x_api_key: str | None = Header(None)
+) -> AskResponse:
     _check_api_key(x_api_key)
-    try:
-        result = llm_ask(req.question)
-    except requests.RequestException as exc:
-        raise HTTPException(503, "Ollama is unavailable") from exc
+    result = llm_ask(req.question, diagnostics=request.state.diagnostics)
 
     if result["status"] == "insufficient_evidence":
         return AskResponse(status="insufficient_evidence", reason=result["reason"])

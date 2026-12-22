@@ -1,25 +1,23 @@
 import json
 
-import requests
-
-from llm.config import CHAT_MODEL, OLLAMA_URL
+from llm.config import CHAT_MODEL
+from ollama_client import post
 
 
 def chat(messages: list[dict]) -> dict:
     """An invalid generation cannot serve as evidence."""
-    response = requests.post(
-        OLLAMA_URL,
-        json={
+    response = post(
+        "/api/chat",
+        {
             "model": CHAT_MODEL,
             "messages": messages,
             "stream": False,
             "format": "json",
             "options": {"temperature": 0},
         },
-        timeout=(3, 120),
+        read_timeout=60,
     )
-    response.raise_for_status()
     try:
-        return json.loads(response.json()["message"]["content"])
+        return json.loads(response["message"]["content"])
     except (ValueError, KeyError, TypeError):
         return {}
