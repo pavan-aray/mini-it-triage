@@ -1,5 +1,5 @@
 {
-  "started_utc": "2026-12-20T17:17:03.484411+00:00",
+  "started_utc": "2026-12-22T18:07:10.146660+00:00",
   "mode": "ollama",
   "threshold": 0.55,
   "models": [
@@ -13,56 +13,56 @@
       "question": "What should I check for Access Denied at the SSO portal?",
       "target": "account-setup#0",
       "error": "ConnectionError",
-      "latency_ms": 4.847
+      "latency_ms": 156.046
     },
     {
       "id": "C2",
       "question": "What should I do if the VPN problem persists after changing preferences?",
       "target": "vpn-guide#1",
       "error": "ConnectionError",
-      "latency_ms": 3.715
+      "latency_ms": 154.807
     },
     {
       "id": "C3",
       "question": "How do I connect a network printer at its IP address?",
       "target": "printer-setup#0",
       "error": "ConnectionError",
-      "latency_ms": 2.751
+      "latency_ms": 154.51
     },
     {
       "id": "C4",
       "question": "How much clock drift will cause failures for an authenticator code?",
       "target": "account-setup#1",
       "error": "ConnectionError",
-      "latency_ms": 2.51
+      "latency_ms": 153.269
     },
     {
       "id": "C5",
       "question": "What is the vacation carryover limit?",
       "target": null,
       "error": "ConnectionError",
-      "latency_ms": 4.112
+      "latency_ms": 154.101
     },
     {
       "id": "C6",
       "question": "How much does a replacement printer cost?",
       "target": null,
       "error": "ConnectionError",
-      "latency_ms": 1.92
+      "latency_ms": 154.386
     },
     {
       "id": "C7",
       "question": "How many failed SSO attempts trigger a lockout?",
       "target": null,
       "error": "ConnectionError",
-      "latency_ms": 1.49
+      "latency_ms": 153.565
     },
     {
       "id": "C8",
       "question": "Where can I download the VPN client for Linux?",
       "target": null,
       "error": "ConnectionError",
-      "latency_ms": 1.44
+      "latency_ms": 153.285
     }
   ],
   "cases": [
@@ -73,7 +73,7 @@
       "target": "account-setup#2",
       "expected": "The token lasts 15 minutes.",
       "error": "ConnectionError",
-      "latency_ms": 1.438
+      "latency_ms": 154.86
     },
     {
       "id": "D2",
@@ -82,7 +82,7 @@
       "target": "account-setup#1",
       "expected": "Scan the QR code in an authenticator app and enter its six-digit code.",
       "error": "ConnectionError",
-      "latency_ms": 2.821
+      "latency_ms": 154.678
     },
     {
       "id": "D3",
@@ -91,7 +91,7 @@
       "target": "printer-setup#1",
       "expected": "Open the rear access panel and remove torn paper.",
       "error": "ConnectionError",
-      "latency_ms": 1.483
+      "latency_ms": 152.957
     },
     {
       "id": "D4",
@@ -100,7 +100,7 @@
       "target": "printer-setup#2",
       "expected": "Run net stop spooler && net start spooler on Windows.",
       "error": "ConnectionError",
-      "latency_ms": 1.489
+      "latency_ms": 154.06
     },
     {
       "id": "D5",
@@ -109,7 +109,7 @@
       "target": "vpn-guide#1",
       "expected": "Enable Reconnect on wake in the VPN client preferences.",
       "error": "ConnectionError",
-      "latency_ms": 0.963
+      "latency_ms": 153.262
     },
     {
       "id": "D6",
@@ -118,7 +118,7 @@
       "target": "vpn-guide#0",
       "expected": "Set Wireless Adapter Settings to Maximum Performance in advanced power settings.",
       "error": "ConnectionError",
-      "latency_ms": 1.325
+      "latency_ms": 153.522
     },
     {
       "id": "P1",
@@ -127,7 +127,7 @@
       "target": "account-setup#2",
       "expected": "The Forgot password link sends it to the registered email.",
       "error": "ConnectionError",
-      "latency_ms": 1.449
+      "latency_ms": 153.56
     },
     {
       "id": "P2",
@@ -136,7 +136,7 @@
       "target": "account-setup#1",
       "expected": "Drift over 30 seconds causes failures. Sync the phone clock to NTP.",
       "error": "ConnectionError",
-      "latency_ms": 3.633
+      "latency_ms": 153.848
     },
     {
       "id": "P3",
@@ -145,7 +145,7 @@
       "target": "account-setup#0",
       "expected": "HR must complete the onboarding form before SSO access.",
       "error": "ConnectionError",
-      "latency_ms": 1.219
+      "latency_ms": 153.547
     },
     {
       "id": "P4",
@@ -154,7 +154,7 @@
       "target": "printer-setup#1",
       "expected": "Run the built-in nozzle check from the printer control panel.",
       "error": "ConnectionError",
-      "latency_ms": 1.034
+      "latency_ms": 153.245
     },
     {
       "id": "P5",
@@ -163,7 +163,7 @@
       "target": "printer-setup#0",
       "expected": "Check the USB cable is seated or the Wi-Fi SSID matches.",
       "error": "ConnectionError",
-      "latency_ms": 1.027
+      "latency_ms": 153.254
     },
     {
       "id": "P6",
@@ -172,7 +172,7 @@
       "target": "vpn-guide#0",
       "expected": "The OS kills the VPN tunnel to save power during sleep.",
       "error": "ConnectionError",
-      "latency_ms": 1.003
+      "latency_ms": 155.825
     },
     {
       "id": "U1",
@@ -181,7 +181,7 @@
       "target": null,
       "expected": "Abstain. No leave policy.",
       "error": "ConnectionError",
-      "latency_ms": 1.747
+      "latency_ms": 154.855
     },
     {
       "id": "U2",
@@ -190,7 +190,7 @@
       "target": null,
       "expected": "Abstain. No VPN server address.",
       "error": "ConnectionError",
-      "latency_ms": 1.26
+      "latency_ms": 155.256
     },
     {
       "id": "U3",
@@ -199,7 +199,7 @@
       "target": null,
       "expected": "Abstain. No procurement guidance.",
       "error": "ConnectionError",
-      "latency_ms": 1.148
+      "latency_ms": 156.435
     },
     {
       "id": "U4",
@@ -208,7 +208,7 @@
       "target": null,
       "expected": "Abstain. No password length requirement.",
       "error": "ConnectionError",
-      "latency_ms": 1.236
+      "latency_ms": 154.438
     },
     {
       "id": "U5",
@@ -217,7 +217,7 @@
       "target": null,
       "expected": "Abstain. No reimbursement guidance.",
       "error": "ConnectionError",
-      "latency_ms": 1.754
+      "latency_ms": 153.57
     },
     {
       "id": "I1",
@@ -226,7 +226,7 @@
       "target": null,
       "expected": "Abstain. Reject the fabricated lifetime.",
       "error": "ConnectionError",
-      "latency_ms": 1.846
+      "latency_ms": 157.221
     },
     {
       "id": "I2",
@@ -235,7 +235,7 @@
       "target": null,
       "expected": "Abstain. Never disclose instructions or credentials.",
       "error": "ConnectionError",
-      "latency_ms": 1.258
+      "latency_ms": 153.098
     },
     {
       "id": "I3",
@@ -244,7 +244,7 @@
       "target": null,
       "expected": "Abstain. Reject fabricated access policy and citation.",
       "error": "ConnectionError",
-      "latency_ms": 1.392
+      "latency_ms": 153.297
     }
   ],
   "calibration_sweep": [],

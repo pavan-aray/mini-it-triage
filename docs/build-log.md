@@ -138,3 +138,25 @@ Ran the Python suite including the PostgreSQL ticket lab. All 54 tests passed. N
 ### Limitations and trade-offs
 
 The readiness probe checks model installation without running inference. Read timeouts apply per attempt. Logs go to stderr and require external collection for historical searches.
+
+## Task 07 follow-up — Run and review a live benchmark
+
+### Problem
+
+A disconnected Ollama server produced 28 connection failures and no gradeable answers. Re-running a benchmark could overwrite prior review work.
+
+### Implementation
+
+The `--live` command checks both models, syncs an isolated index, records each decision, prints calibration counts and saves the report before interactive grading. Existing reports require a fresh path or review mode.
+
+### Why I chose this approach
+
+Keep inference, service errors and reviewer judgement separate. A reviewer can resume without paying the latency cost of another generation pass.
+
+### Tests and observed results
+
+All 56 Python checks passed, including a simulated 28-query run and a resumed review with zero extra model calls. The offline rerun retrieved 12/12 targets and returned seven extracts. A fresh connection attempt recorded 20 test and eight calibration connection errors in the live-mode diagnostic report. The new preflight caught the outage before running the batch.
+
+### Limitations and trade-offs
+
+The simulated test verifies control flow. Real response quality and semantic calibration still require a reachable Ollama with both models installed.

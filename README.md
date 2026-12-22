@@ -90,7 +90,7 @@ The ticket checks use a temporary PostgreSQL server and cover the unique key, se
 
 ## Evaluate answer quality
 
-See the [evaluation guide](evaluation/README.md) for the 20-case benchmark, separate calibration set, scoring rubric and recorded failures. Run `python -m evaluation.evaluate` with Ollama, then `python -m evaluation.evaluate --review` to grade returned answers.
+See the [evaluation guide](evaluation/README.md) for the 20-case benchmark, separate calibration set, scoring rubric and recorded failures. With Ollama running, run `python -m evaluation.evaluate --live` to collect and grade responses. Resume with `--live --review`. This does not require PostgreSQL, Docker or the API server.
 
 ## Investigating failed requests
 
