@@ -148,21 +148,33 @@ def review(data, path):
     for row in data["cases"]:
         if "review" not in row or row["review"] is not None:
             continue
-        print(row["id"], row["question"], "\nExpected:", row["expected"])
-        print(json.dumps(row["response"], indent=2, ensure_ascii=False))
-        decision = input("Correct? [y/n/skip] ").lower().strip()
-        if decision not in ("y", "n"):
-            continue
-        if decision == "y" and not row["target"]:
+        print(f"\n{row['id']}  {row['question']}")
+        print("Expected:", row["expected"])
+        print("Returned:", *row["response"]["steps"], sep="\n")
+        if not row["target"]:
             print(
-                "The rubric requires abstention for this case. Recording a failed answer."
+                "An answer was returned where abstention was required. Marked incorrect."
             )
-            decision = "n"
-        row["review"] = {
-            "correct": decision == "y",
-            "notes": input("Reason: ").strip(),
-            "reviewer": "human",
-        }
+            row["review"] = {
+                "correct": False,
+                "reviewer": "rubric",
+                "notes": "Expected abstention.",
+            }
+        else:
+            decision = (
+                input(
+                    "Does this supply ALL required facts with no errors? A matching topic alone fails. [y/n/skip] "
+                )
+                .lower()
+                .strip()
+            )
+            if decision not in ("y", "n"):
+                continue
+            row["review"] = {
+                "correct": decision == "y",
+                "notes": input("Reason: ").strip(),
+                "reviewer": "human",
+            }
         data["metrics"] = metrics(data["cases"])
         write(path, data)
 
@@ -245,7 +257,7 @@ def main():
             calibration = []
         data = {
             "suite": "smoke" if args.smoke else "full",
-            "answer_method": "sentence_selection"
+            "answer_method": "top_passage_support"
             if args.mode == "ollama"
             else "lexical",
             "started_utc": datetime.now(timezone.utc).isoformat(),
@@ -280,6 +292,10 @@ def main():
     for result in data["calibration_sweep"]:
         print(
             f"Calibration {result['threshold']:.2f}  {result['correct']}/{len(data['calibration'])}"
+        )
+    if data.get("suite") == "smoke" and data["metrics"]["correct_abstention_rate"] != 1:
+        print(
+            "Smoke check needs attention. At least one required abstention is missing."
         )
     if data["metrics"]["errors"] or any("error" in r for r in data["calibration"]):
         raise SystemExit(1)

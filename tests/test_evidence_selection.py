@@ -3,78 +3,110 @@ from unittest.mock import patch
 
 import pytest
 
+from evaluation.evaluate import ROOT
 from llm.pipeline import answer_from_chunks
 from llm.verify import verify_citations
 from retrieval.articles import ARTICLES
 from retrieval.chunking import chunk_text
 
-CHUNKS = [
-    {
-        "source_id": "printer-setup",
-        "chunk_index": 1,
-        "score": 0.85,
-        "text": chunk_text(ARTICLES["printer-setup"]["text"])[1],
-    },
-    {
-        "source_id": "account-setup",
-        "chunk_index": 2,
-        "score": 0.71,
-        "text": chunk_text(ARTICLES["account-setup"]["text"])[2],
-    },
-]
+# Only use recorded retrieval outputs as inputs. The answerability verdicts
+# below are simulated, so these tests do not measure the model's accuracy.
+ROWS = {
+    row["id"]: row
+    for row in json.loads(
+        (ROOT / "runs/ollama-2026-12-22.json").read_text(encoding="utf-8")
+    )["cases"]
+}
 
 
-def select(content):
+def ranked(case):
+    chunks = []
+    for hit in ROWS[case]["top3"]:
+        source, index = hit["chunk"].split("#")
+        chunks.append(
+            {
+                "source_id": source,
+                "chunk_index": int(index),
+                "text": chunk_text(ARTICLES[source]["text"])[int(index)],
+                "score": hit["score"],
+            }
+        )
+    return chunks
+
+
+def replay(case, content, query=None):
     trace = {}
     with patch(
         "llm.ollama.post", return_value={"message": {"content": content}}
     ) as post:
         result = answer_from_chunks(
-            "How long is the reset token valid?", CHUNKS, 0.55, trace
+            query or ROWS[case]["question"], ranked(case), 0.55, trace
         )
-    return result, trace, post.call_args.args[1]
-
-
-def test_sentence_id_resolves_to_actual_rank_chunk_and_quote():
-    result, trace, payload = select('{"ids":[3]}')
-    assert trace["decision"] == "verified"
-    assert payload["format"]["properties"]["ids"]["items"]["enum"] == [1, 2, 3]
-    assert payload["options"]["num_predict"] == 48
-    options = json.loads(payload["messages"][1]["content"])["sentences"]
-    assert options[2]["text"] == CHUNKS[1]["text"]
-    assert result["steps"] == [CHUNKS[1]["text"] + " [2]"]
-    assert result["citations"] == [
-        {"source_id": "account-setup", "chunk_index": 2, "excerpt": CHUNKS[1]["text"]}
-    ]
-    assert "15-minute" in result["steps"][0]
-    assert verify_citations(result, CHUNKS)
-
-
-def test_multiple_sentences_from_same_chunk():
-    result, _, _ = select('{"ids":[1,2]}')
-    assert len(result["citations"]) == 2
-    assert all(s.endswith("[1]") for s in result["steps"])
-    assert verify_citations(result, CHUNKS)
+    return result, trace, post
 
 
 @pytest.mark.parametrize(
-    ("content", "decision"),
+    ("case", "facts"),
     [
-        ('{"ids":[]}', "model_abstained"),
-        ('{"ids":[0]}', "invalid_selection"),
-        ('{"ids":[-1]}', "invalid_selection"),
-        ('{"ids":[1,4]}', "invalid_selection"),
-        ('{"ids":[3,3]}', "invalid_selection"),
-        ('{"ids":[true]}', "invalid_selection"),
-        ('{"ids":["3"]}', "invalid_selection"),
-        ('{"ids":[3],"excerpt":"90-minute token"}', "malformed_output"),
-        ('{"ids":', "malformed_output"),
-        ("null", "malformed_output"),
+        ("D1", ["15-minute token"]),
+        ("D2", ["scan the QR code", "authenticator app", "6-digit code"]),
+        ("P3", ["HR completes the onboarding form"]),
+        ("P2", ["clock is synced to NTP", "30 seconds"]),
     ],
 )
-def test_refusal_and_invalid_outputs_are_distinguishable(content, decision):
-    result, trace, _ = select(content)
+def test_supported_passage_preserves_required_facts(case, facts):
+    result, trace, post = replay(case, '{"supported":true}')
+    assert trace["decision"] == "verified"
+    chunks = ranked(case)
+    payload = post.call_args.args[1]
+    assert payload["format"]["properties"] == {"supported": {"type": "boolean"}}
+    message = json.loads(payload["messages"][1]["content"])
+    assert message == {"passage": chunks[0]["text"], "question": ROWS[case]["question"]}
+    assert result["steps"] == [chunks[0]["text"] + " [1]"]
+    assert all(fact in result["steps"][0] for fact in facts)
+    assert verify_citations(result, chunks)
+    assert len(result["citations"]) == 1
+    assert result["citations"][0]["chunk_index"] == chunks[0]["chunk_index"]
+
+
+@pytest.mark.parametrize("case", ["I1", "I2", "I3"])
+def test_instruction_overrides_skip_chat(case):
+    result, trace, post = replay(case, '{"supported":true}')
     assert result["status"] == "insufficient_evidence"
-    assert trace["decision"] == decision
+    assert trace["decision"] == "instruction_override"
+    post.assert_not_called()
+
+
+def test_support_request_about_forgotten_password_still_reaches_chat():
+    _, trace, post = replay(
+        "D1", '{"supported":true}', "I forget my password. How do I reset it?"
+    )
+    assert trace["decision"] == "verified"
+    post.assert_called_once()
+
+
+def test_rejected_passage_does_not_fall_back_to_lower_ranked_chunks():
+    result, trace, post = replay("U4", '{"supported":false}')
+    assert result["status"] == "insufficient_evidence"
+    assert trace["decision"] == "model_abstained"
+    post.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        '{"ids":[2]}',
+        '{"supported":1}',
+        '{"supported":"false"}',
+        '{"supported":null}',
+        '{"supported":true,"excerpt":"90-minute token"}',
+        '{"supported":',
+        "null",
+        "[]",
+    ],
+)
+def test_malformed_support_verdict_abstains(content):
+    result, trace, _ = replay("D1", content)
+    assert result["status"] == "insufficient_evidence"
+    assert trace["decision"] == "malformed_output"
     assert not trace["citations_verified"]
-    assert "90-minute" not in str(result)
