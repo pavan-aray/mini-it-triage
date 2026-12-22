@@ -31,6 +31,6 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - run: node --test tests/client.test.cjs
+      - run: node --test tests/*.test.cjs tests/*.test.mjs
       - name: Verify ticket and index persistence across container recreation
         run: python scripts/check_compose.py

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>IT help · Dottie Slack simulator</title>
+  <link rel="stylesheet" href="/static/slack.css">
+  <script type="module" src="/static/slack.mjs"></script>
+</head>
+<body>
+  <aside>
+    <div class="identity"><span class="mark" aria-hidden="true">N</span><div><strong>Northstar</strong><small>Slack simulator</small></div></div>
+    <h2>Channels</h2>
+    <div class="channel"><span>#</span> it-help</div>
+    <h2>Shortcuts</h2>
+    <button data-new><span>＋</span> New ticket</button>
+    <button id="lookup"><span>⌕</span> Look up a ticket</button>
+    <button data-help><span>/</span> Command guide</button>
+    <h2>Recent tickets</h2>
+    <div id="recent"><small>Your tickets from this chat will appear here.</small></div>
+    <a href="/static/index.html">← Back to ticket portal</a>
+  </aside>
+  <main>
+    <header>
+      <div><h1><span>#</span> it-help</h1><small>Local simulation · No messages sent to Slack</small></div>
+      <a class="mobile" href="/static/index.html">Portal</a>
+      <label>API key <input id="key" type="password" placeholder="Local server key" autocomplete="off" spellcheck="false"></label>
+    </header>
+    <section id="history" role="log" aria-label="IT help conversation" aria-live="polite" tabindex="0">
+      <div class="date">Today</div>
+      <article>
+        <div class="avatar" aria-hidden="true">D</div>
+        <div class="content">
+          <strong>Dottie</strong> <small class="bot">APP</small>
+          <p>Hi, I’m Dottie. Ask me about VPN access, accounts or printers. If you’re still stuck, I can open a ticket.</p>
+          <div class="actions">
+            <button data-question="How long is the password reset token valid?">Password reset</button>
+            <button data-question="How do I set up MFA with a QR code?">Set up MFA</button>
+            <button data-question="How do I fix a paper jam?">Paper jam</button>
+          </div>
+        </div>
+      </article>
+    </section>
+    <footer>
+      <form id="composer">
+        <textarea id="message" rows="2" aria-label="Message Dottie" placeholder="Message #it-help or type /help" required></textarea>
+        <div class="toolbar">
+          <button type="button" data-new>＋ New ticket</button>
+          <button type="button" data-help>/help</button>
+          <button class="primary" id="send">Send ↗</button>
+        </div>
+      </form>
+      <small id="hint" role="status">Enter to send · Shift + Enter for a new line · Use synthetic data only</small>
+    </footer>
+  </main>
+  <dialog id="editor" aria-labelledby="title">
+    <form id="details">
+      <h2 id="title">New ticket</h2>
+      <label id="summary-label">Summary<input id="summary" required></label>
+      <label id="detail-label"><span id="detail-name">Description</span><textarea rows="4" id="detail" required></textarea></label>
+      <p id="dialog-error" role="alert"></p>
+      <div class="actions">
+        <button type="button" id="cancel">Cancel</button>
+        <button class="primary" id="confirm">Create ticket</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

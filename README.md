@@ -2,6 +2,20 @@
 
 Mini IT Triage is a local help-desk demo built with FastAPI, Ollama, and PostgreSQL. Ask a question about a synthetic knowledge base, review the matching troubleshooting passage and citation, and create a follow-up ticket. The browser and API use the same backend.
 
+## Try the Slack simulator
+
+Start the API as described below. Open [#it-help](http://127.0.0.1:8000/static/slack.html) and enter your local API key. This is a local chat interface. It never sends data to Slack. Tickets are real records in the project's PostgreSQL database, so use synthetic examples.
+
+| Message | Result |
+| --- | --- |
+| `@Dottie How long is the password reset token valid?` | Shows a cited answer or an abstention. Plain questions and `/ask` work too. |
+| `/ticket VPN drops after sleep \| Reconnect fails during a meeting` | Creates a ticket and returns its ID. |
+| `/status <ticket-id>` | Reads the saved ticket status. |
+| `/urgent <ticket-id> \| Customer meeting blocked` | Marks the ticket urgent using the supplied reason. |
+| `/help` | Shows the command guide locally. |
+
+For a quick demo, ask a question and select **Open a ticket**. Check the summary and description before submitting. Choose **Replay event** to resend the original payload and UUID. Both responses should show one ticket ID. Choose **Mark as urgent**, supply a reason, then **Check status**. Refreshing the page clears the chat and key. The ticket persists and can be retrieved by ID.
+
 ## Run with Docker Compose
 
 For a local Windows demo, start Docker Desktop and Ollama with nomic-embed-text installed. In PowerShell at the project root, set a local API key and a separate database password. Use the same database password on subsequent starts because the database volume persists.
@@ -98,7 +112,7 @@ The index builder checks hashes and chunk text, reuses unchanged sources and rem
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q tests retrieval exercises/ticket_creation_checks.py
-node --test tests/client.test.cjs
+node --test tests/*.test.cjs tests/*.test.mjs
 ```
 
 The ticket checks use a temporary PostgreSQL server and cover the unique key, sequential replay, changed-payload conflict, and concurrent retries. See the [build log](docs/build-log.md) for recorded results and the [ticket lab](docs/ticket-lab.md) for the implementation walkthrough.

@@ -248,3 +248,25 @@ Ran 88 Python and five Node checks. The [replay](../evaluation/runs/extractive-r
 ### Limitations and trade-offs
 
 The replay reuses the development questions. The thresholds may be too permissive on a new corpus. A fresh unseen evaluation is needed for an independent estimate. The live path still uses Ollama embeddings and has not been timed for this change.
+
+## Task 11 — Simulated Slack client
+
+### Problem
+
+The ticket form demonstrated one consuming application. A chat user also needs answers, sources, follow-up tickets and escalation without leaving the conversation.
+
+### Implementation
+
+Added a local #it-help simulator at `/static/slack.html`. It parses questions and commands, calls the four authenticated endpoints, shows source excerpts and offers ticket actions. A user must confirm the ticket or issue an explicit command. A retry uses the original event UUID and payload.
+
+### Why I chose this approach
+
+The simulator exercises the same HTTP and PostgreSQL contract as the portal. The chat layer handles input and presentation. Retrieval, quote verification, duplicate protection and escalation stay on the server.
+
+### Tests and observed results
+
+All 88 Python and 17 JavaScript checks passed. A local HTTP test ran the chat adapter against Uvicorn and a temporary PostgreSQL instance. Two concurrent deliveries returned one creation and one replay with the same ID. Lookup, escalation, an unchanged timestamp on retry, changed-payload conflicts and rejected credentials passed. An embedding stub exercised both answer and abstention paths.
+
+### Limitations and trade-offs
+
+Conversation state lasts for one page session. The demo has no live Slack transport or employee identity mapping. UI tests exercised a simulated DOM. A real Slack app would need authenticated events, per-user authorization and durable delivery tracking.
