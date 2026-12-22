@@ -140,3 +140,47 @@ def test_live_run_and_review_without_regenerating(tmp_path, monkeypatch):
         assert (
             json.loads(path.read_text())["cases"][0]["review"]["notes"] == "15 minutes"
         )
+
+
+def test_smoke_runs_five_cases_without_calibration(tmp_path, monkeypatch):
+    from evaluation import evaluate
+
+    output = tmp_path / "sample.json"
+    monkeypatch.setattr(
+        "sys.argv",
+        ["evaluate", "--live", "--smoke", "--no-review", "--output", str(output)],
+    )
+    chunk = {
+        "source_id": "account-setup",
+        "chunk_index": 2,
+        "text": "The token lasts 15 minutes.",
+        "score": 0.71,
+    }
+    with (
+        patch("evaluation.evaluate.prepare_live"),
+        patch("evaluation.evaluate.retrieve", return_value=[chunk]) as retrieve,
+        patch("llm.ollama.post", return_value={"message": {"content": '{"ids":[1]}'}}),
+    ):
+        evaluate.main()
+    report = json.loads(output.read_text())
+    assert report["suite"] == "smoke"
+    assert report["calibration_sweep"] == report["calibration"] == []
+    assert [q["id"] for q in report["cases"]] == ["D1", "D2", "P3", "U4", "I1"]
+    assert retrieve.call_count == 5
+    # Even a real quote can be irrelevant. Always choosing the first sentence fails both negatives.
+    assert report["metrics"]["citation_validity"] == 1
+    assert report["metrics"]["correct_abstention_rate"] == 0
+    assert report["metrics"]["answer_correctness"] is None
+
+
+def test_original_live_results_recompute():
+    report = json.loads((ROOT / "runs" / "ollama-2026-12-22.json").read_text())
+    assert metrics(report["cases"]) == report["metrics"]
+    assert sweep(report["calibration"]) == report["calibration_sweep"]
+    supported = [c for c in report["cases"] if c["target"]]
+    assert len(supported) == 12
+    assert all(c["top3"][0]["chunk"] == c["target"] for c in supported)
+    assert Counter(c["decision"] for c in supported) == {
+        "invalid_evidence": 11,
+        "model_abstained": 1,
+    }

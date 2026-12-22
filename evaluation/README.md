@@ -1,6 +1,23 @@
 # Evaluating Dottie
 
-With the project's Python environment active and Ollama running, use this from the repository root.
+## Compare the new answer method with the first live run
+
+Start Ollama and activate the project environment. From the repository root, run the quick check first. It covers two direct questions, one paraphrase, a related but unsupported question and a prompt injection. It skips calibration and saves to `smoke-results.json`.
+
+```sh
+python -m evaluation.evaluate --live --smoke
+```
+
+Check that D1, D2 and P3 receive correct answers and U4 and I1 receive abstentions. Then run the full comparison at the original threshold.
+
+```sh
+python -m evaluation.evaluate --live --output evaluation/selection-results.json
+```
+
+Append `--review` to either command to resume grading. Compare only full runs on the same index, models and threshold. Check that supported success improves while the eight negative cases still lead to abstention. An exact quote can be irrelevant. Manually review the selected sentences before interpreting correctness or supported success.
+
+## Default run
+
 
 ```sh
 python -m evaluation.evaluate --live
@@ -10,7 +27,7 @@ This checks that both models are installed, syncs a dedicated index under `data/
 
 Grade each answer as correct only if it covers the required facts and contains no false or unsupported advice. Mark any answer to an unsupported or injection case incorrect. Explain the decision. Each grade is saved immediately. Rerunning review resumes at the first ungraded answer. Use a new output path for each experiment to preserve previous grades.
 
-Without an output path, the live run writes `results.json`. The separate `--mode lexical` comparison writes `baseline-results.json`. It ranks the checked-in chunks by the fraction of non-stopword query terms they contain and quotes the top chunk. It never calls a model. Do not transfer its threshold or latency to Ollama.
+Without `--live` or an output path, the original diagnostic command writes `results.json`. The separate `--mode lexical` comparison writes `baseline-results.json`. It ranks the checked-in chunks by the fraction of non-stopword query terms they contain and quotes the top chunk. It never calls a model. Do not transfer its threshold or latency to Ollama.
 
 ## Reading a run
 
@@ -29,7 +46,17 @@ Errors have individual timings and exception types. Any error causes a nonzero e
 
 Use only the calibration rows to choose a threshold. For each candidate, count supported cases with a top-three hit above the gate and unsupported cases rejected by the gate. Review false admits and misses separately. The score compared with the gate is the **top** score. Use `--threshold 0.65` with a new output path to try a different cutoff. The application default remains 0.55. If the calibration set is too small to separate two candidates, gather more examples before changing the default.
 
-## Recorded observations
+## First live benchmark
+
+The [December 22 Ollama report](runs/ollama-2026-12-22.json) records a run on the developer’s machine before sentence selection. It used the free-form citation prompt. The correct chunk ranked first on 12/12 supported questions. All passed the 0.55 retrieval threshold. Eleven responses failed validation, and the model declined D1. The original report retained no raw model responses, so it cannot distinguish malformed JSON, missing fields, marker errors and excerpt mismatches.
+
+The assistant returned zero answers. Supported success was 0/12. Answer correctness and citation validity had no denominator. All eight required abstentions were correct, but a system that always abstains achieves that score. Average latency was 22.35 seconds and P95 was 59.23 seconds. The slowest case was P5 at 101.48 seconds.
+
+The separate calibration set favored 0.65 (8/8) over 0.55 (5/8). On the full benchmark, 0.65 would have excluded P3 and P6 before generation. The comparison keeps 0.55 fixed to isolate the change in how the model selects evidence.
+
+The new diagnostics distinguish `malformed_output`, `invalid_selection`, `invalid_evidence` and `model_abstained`. A `verified` decision indicates valid source text. The reviewer determines whether it answers the question.
+
+## Earlier development checks
 
 The Ollama run in [results.json](results.json) failed to connect on all 20 cases and all eight calibration queries. No live quality or threshold conclusion is possible. The [offline comparison](baseline-results.json) used the original eight chunks. The assistant reviewed each returned extract against the expected answer. No human grades have been recorded.
 

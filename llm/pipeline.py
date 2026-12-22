@@ -1,6 +1,5 @@
 from llm.config import MIN_SCORE
 from llm.ollama import chat
-from llm.prompt import build_messages
 from llm.verify import verify_citations
 from retrieval.pipeline import retrieve
 
@@ -28,12 +27,18 @@ def answer_from_chunks(
         return abstain("The closest source is below the retrieval threshold.")
 
     info.update(decision="generation", answer_status="error")
-    answer = chat(build_messages(query, chunks))
+    answer = chat(query, chunks)
     if isinstance(answer, dict) and answer.get("status") == "insufficient_evidence":
         info.update(decision="model_abstained", answer_status="insufficient_evidence")
         return abstain("The retrieved sources do not answer this question.")
     if not verify_citations(answer, chunks):
-        info.update(decision="invalid_evidence", answer_status="insufficient_evidence")
+        status = answer.get("status") if isinstance(answer, dict) else None
+        decision = (
+            status
+            if status in ("malformed_output", "invalid_selection")
+            else "invalid_evidence"
+        )
+        info.update(decision=decision, answer_status="insufficient_evidence")
         return abstain("The answer could not be verified against the sources.")
     info.update(decision="verified", answer_status="answered", citations_verified=True)
     return answer

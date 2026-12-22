@@ -52,7 +52,7 @@ Open the [browser demo](http://127.0.0.1:8000/static/index.html) or [Swagger UI]
 
 ## Model answer
 
-In a second PowerShell window, set `$env:MINI_TRIAGE_API_KEY` to the same key and ask the same VPN question used by the retrieval demo. The final command prints the response in a format you can paste below.
+In a second PowerShell window, set `$env:MINI_TRIAGE_API_KEY` to the same key and ask the same VPN question used by the retrieval demo. The final command prints the returned JSON.
 
 ```powershell
 $result = Invoke-RestMethod -Method Post `
@@ -63,16 +63,9 @@ $result = Invoke-RestMethod -Method Post `
 $result | ConvertTo-Json -Depth 10
 ```
 
-> how do i reset my password
+The model selects up to three numbered sentences from the top chunks using [Ollama structured outputs](https://docs.ollama.com/capabilities/structured-outputs). The server copies the original excerpts and derives the source markers from the retrieval order. An empty selection means the model declines to answer.
 
-```
-Step 1: Find the 'Forgot password' link on the login page.
-Step 2: Click on the link and follow the instructions to receive a 15-minute token via email.
-Step 3: Use the token to reset your password.
-Source: ...#1 — "To reset a forgotten password, use the 'Forgot password' link which sends a 15-minute token to your registered email."
-```
-
-An `answered` response includes steps and citations with a source ID, chunk index, and excerpt. An `insufficient_evidence` response includes a reason. Each step must reference a numbered source with a nonempty, verbatim quote from that exact source and chunk. Failed verification returns an abstention. A genuine quote alone cannot prove that a step follows from it. Ollama connection failures return HTTP 503.
+An `answered` response includes steps and citations with a source ID, chunk index, and excerpt. An `insufficient_evidence` response includes a reason. Each step must reference a numbered source with a nonempty, verbatim quote from that exact source and chunk. Failed verification returns an abstention. Reviewers still need to check that the selected sentences answer the question. Ollama connection failures return HTTP 503.
 
 ## API
 
@@ -113,7 +106,7 @@ The ticket checks use a temporary PostgreSQL server and cover the unique key, se
 
 ## Evaluate answer quality
 
-See the [evaluation guide](evaluation/README.md) for the 20-case benchmark, separate calibration set, scoring rubric and recorded failures. With Ollama running, run `python -m evaluation.evaluate --live` to collect and grade responses. Resume with `--live --review`. This does not require PostgreSQL, Docker or the API server.
+See the [evaluation guide](evaluation/README.md) for the 20-case benchmark, separate calibration set, scoring rubric and recorded failures. With Ollama running, try `python -m evaluation.evaluate --live --smoke` first. Run the full comparison with `python -m evaluation.evaluate --live --output evaluation/selection-results.json`. Add `--review` to the same command to resume grading. This does not require PostgreSQL, Docker or the API server.
 
 ## Investigating failed requests
 
