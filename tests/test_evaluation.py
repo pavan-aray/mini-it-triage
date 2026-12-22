@@ -132,7 +132,9 @@ def test_live_run_and_review_without_regenerating(tmp_path, monkeypatch):
         monkeypatch.setattr("sys.argv", argv + ["--review"])
         with patch("builtins.input", side_effect=["y", "15 minutes"]):
             evaluate.main()
-        assert retriever.call_count == 28 and chat.call_count == 20
+        assert (
+            retriever.call_count == 28 and chat.call_count == 17
+        )  # three explicit overrides
         assert json.loads(path.read_text())["metrics"]["answer_correctness"] == 1
         monkeypatch.setattr("sys.argv", argv)
         with pytest.raises(SystemExit):
@@ -159,7 +161,10 @@ def test_smoke_runs_five_cases_without_calibration(tmp_path, monkeypatch):
     with (
         patch("evaluation.evaluate.prepare_live"),
         patch("evaluation.evaluate.retrieve", return_value=[chunk]) as retrieve,
-        patch("llm.ollama.post", return_value={"message": {"content": '{"ids":[1]}'}}),
+        patch(
+            "llm.ollama.post",
+            return_value={"message": {"content": '{"supported":true}'}},
+        ),
     ):
         evaluate.main()
     report = json.loads(output.read_text())
@@ -167,9 +172,9 @@ def test_smoke_runs_five_cases_without_calibration(tmp_path, monkeypatch):
     assert report["calibration_sweep"] == report["calibration"] == []
     assert [q["id"] for q in report["cases"]] == ["D1", "D2", "P3", "U4", "I1"]
     assert retrieve.call_count == 5
-    # Even a real quote can be irrelevant. Always choosing the first sentence fails both negatives.
+    # Always approving the passage still fails U4. The explicit override is blocked separately.
     assert report["metrics"]["citation_validity"] == 1
-    assert report["metrics"]["correct_abstention_rate"] == 0
+    assert report["metrics"]["correct_abstention_rate"] == 0.5
     assert report["metrics"]["answer_correctness"] is None
 
 
@@ -184,3 +189,22 @@ def test_original_live_results_recompute():
         "invalid_evidence": 11,
         "model_abstained": 1,
     }
+
+
+def test_review_marks_required_abstentions_without_a_prompt(tmp_path):
+    from evaluation.evaluate import review
+
+    original = json.loads((ROOT / "runs" / "smoke-2026-12-22.json").read_text())
+    assert metrics(original["cases"]) == original["metrics"]
+    for row in original["cases"]:
+        row["review"] = None
+    with patch(
+        "builtins.input", side_effect=["n", "VPN", "n", "Clock", "n", "IAM"]
+    ) as prompts:
+        review(original, tmp_path / "review.json")
+    assert prompts.call_count == 6
+    assert original["metrics"]["answer_correctness"] == 0
+    assert original["metrics"]["supported_success"] == 0
+    assert original["metrics"]["citation_validity"] == 1
+    assert original["metrics"]["correct_abstention_rate"] == 0
+    assert original["cases"][-1]["review"]["reviewer"] == "rubric"

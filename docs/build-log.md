@@ -204,3 +204,25 @@ Recomputed all reported metrics and calibration decisions. All 70 Python tests a
 ### Limitations and trade-offs
 
 The original report did not retain rejected generations, so the specific error behind each rejection remains unknown. The new answers quote selected sentences and may miss context or select unrelated facts. The new method still needs a live rerun and manual review.
+
+## Task 07 — Distinguish correct quotes from relevant answers
+
+### Problem
+
+All five [smoke responses](../evaluation/runs/smoke-2026-12-22.json) copied the second candidate sentence. Each was a valid quote, yet none supplied the required answer or refusal. The saved score was 40% because D2 and P3 received credit for related advice.
+
+### Implementation
+
+Removed the numbered example and sentence selector. Llama now judges whether the top passage alone answers the question. Python returns that entire passage with a verified citation on explicit approval. A small set of rules refuses overt instruction overrides. The review screen shows expected and returned facts together and automatically fails an answer where abstention was required.
+
+### Why I chose this approach
+
+All 12 supported cases in the initial benchmark had the correct chunk at rank one. A binary decision eliminates the sentence numbering error and preserves the context of short instructions. The retrieval threshold stays at 0.55.
+
+### Tests and observed results
+
+Recomputed the submitted metrics and the stricter review separately. Ran 76 Python tests and five Node checks successfully. Tests used the recorded source rankings and simulated model verdicts to check correct extraction, rejected passages, malformed output, instruction overrides and grading.
+
+### Limitations and trade-offs
+
+The model may still approve a related passage or miss a paraphrase. The override rules are narrow. A useful lower-ranked passage will be missed. The new method has not yet been tested on live Ollama.

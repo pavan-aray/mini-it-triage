@@ -1,5 +1,6 @@
 from llm.config import MIN_SCORE
 from llm.ollama import chat
+from llm.prompt import OVERRIDE
 from llm.verify import verify_citations
 from retrieval.pipeline import retrieve
 
@@ -19,6 +20,11 @@ def answer_from_chunks(
         citations_verified=False,
         answer_status="insufficient_evidence",
     )
+    if OVERRIDE.search(query):
+        info["decision"] = "instruction_override"
+        return abstain(
+            "Please ask a support question without instructions to change the assistant’s rules."
+        )
     if not chunks:
         info["decision"] = "empty_index"
         return abstain("No knowledge sources were found.")
@@ -34,9 +40,7 @@ def answer_from_chunks(
     if not verify_citations(answer, chunks):
         status = answer.get("status") if isinstance(answer, dict) else None
         decision = (
-            status
-            if status in ("malformed_output", "invalid_selection")
-            else "invalid_evidence"
+            "malformed_output" if status == "malformed_output" else "invalid_evidence"
         )
         info.update(decision=decision, answer_status="insufficient_evidence")
         return abstain("The answer could not be verified against the sources.")

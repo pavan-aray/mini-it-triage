@@ -63,9 +63,9 @@ $result = Invoke-RestMethod -Method Post `
 $result | ConvertTo-Json -Depth 10
 ```
 
-The model selects up to three numbered sentences from the top chunks using [Ollama structured outputs](https://docs.ollama.com/capabilities/structured-outputs). The server copies the original excerpts and derives the source markers from the retrieval order. An empty selection means the model declines to answer.
+The model uses [Ollama structured outputs](https://docs.ollama.com/capabilities/structured-outputs) to judge whether the highest-ranked passage alone answers the question. On approval, the server returns that short passage verbatim with its citation. A negative or malformed verdict leads to abstention.
 
-An `answered` response includes steps and citations with a source ID, chunk index, and excerpt. An `insufficient_evidence` response includes a reason. Each step must reference a numbered source with a nonempty, verbatim quote from that exact source and chunk. Failed verification returns an abstention. Reviewers still need to check that the selected sentences answer the question. Ollama connection failures return HTTP 503.
+An `answered` response includes steps and citations with a source ID, chunk index, and excerpt. An `insufficient_evidence` response includes a reason. Each step must reference a numbered source with a nonempty, verbatim quote from that exact source and chunk. Failed verification returns an abstention. Reviewers still need to check that the passage answers the question. Ollama connection failures return HTTP 503.
 
 ## API
 
@@ -85,7 +85,7 @@ To see idempotency in the browser, create a ticket and select **Retry (same key)
 
 ## How retrieval works
 
-The app splits the [synthetic support articles](retrieval/articles.py) into chunks and stores their embeddings and source metadata in a [JSON index](retrieval/index.json) included in the repo. Each question is embedded with `nomic-embed-text`, ranked by cosine similarity, and checked against a minimum score of `0.55`. On a strong match, the top three chunks become context for `llama3.2`.
+The app splits the [synthetic support articles](retrieval/articles.py) into chunks and stores their embeddings and source metadata in a [JSON index](retrieval/index.json) included in the repo. Each question is embedded with `nomic-embed-text`, ranked by cosine similarity, and checked against a minimum score of `0.55`. The evaluator records the top three matches. Only the top passage goes to `llama3.2`. A narrow check rejects explicit attempts to override instructions before the chat call.
 
 Run `.\.venv\Scripts\python.exe -m retrieval.cli` to print the ranked matches for the demo question. After editing an article, run this command to rebuild the index.
 
@@ -106,7 +106,7 @@ The ticket checks use a temporary PostgreSQL server and cover the unique key, se
 
 ## Evaluate answer quality
 
-See the [evaluation guide](evaluation/README.md) for the 20-case benchmark, separate calibration set, scoring rubric and recorded failures. With Ollama running, try `python -m evaluation.evaluate --live --smoke` first. Run the full comparison with `python -m evaluation.evaluate --live --output evaluation/selection-results.json`. Add `--review` to the same command to resume grading. This does not require PostgreSQL, Docker or the API server.
+See the [evaluation guide](evaluation/README.md) for the 20-case benchmark, separate calibration set, scoring rubric and recorded failures. With Ollama running, try `python -m evaluation.evaluate --live --smoke --output evaluation/smoke-v2.json` first. Run the full comparison with `python -m evaluation.evaluate --live --output evaluation/passage-results.json`. Add `--review` to the same command to resume grading. This does not require PostgreSQL, Docker or the API server.
 
 ## Investigating failed requests
 

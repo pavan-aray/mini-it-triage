@@ -1,40 +1,31 @@
 import json
 
 from llm.config import CHAT_MODEL
-from llm.prompt import build_messages, evidence_options
+from llm.prompt import build_messages
 from ollama_client import post
 
-MAX_SENTENCES = 3
-
-
-def selection_schema(count: int) -> dict:
-    return {
-        "type": "object",
-        "properties": {
-            "ids": {
-                "type": "array",
-                "items": {"type": "integer", "enum": list(range(1, count + 1))},
-                "maxItems": MAX_SENTENCES,
-            }
-        },
-        "required": ["ids"],
-        "additionalProperties": False,
-    }
+SUPPORT_SCHEMA = {
+    "type": "object",
+    "properties": {"supported": {"type": "boolean"}},
+    "required": ["supported"],
+    "additionalProperties": False,
+}
 
 
 def chat(query: str, chunks: list[dict]) -> dict:
-    """Ollama selects evidence. Only the server can supply text and citations."""
-    options = evidence_options(chunks)
-    if not options:
+    """Ask whether the highest-ranked passage answers the question as written."""
+    if not chunks:
         return {"status": "insufficient_evidence"}
+    best = chunks[0]
+    passage = best["text"]
     response = post(
         "/api/chat",
         {
             "model": CHAT_MODEL,
-            "messages": build_messages(query, options),
+            "messages": build_messages(query, passage),
             "stream": False,
-            "format": selection_schema(len(options)),
-            "options": {"temperature": 0, "num_predict": 48},
+            "format": SUPPORT_SCHEMA,
+            "options": {"temperature": 0, "num_predict": 32},
         },
         read_timeout=60,
     )
@@ -43,29 +34,25 @@ def chat(query: str, chunks: list[dict]) -> dict:
     except (ValueError, KeyError, TypeError):
         return {"status": "malformed_output"}
 
-    if not isinstance(result, dict) or set(result) != {"ids"}:
-        return {"status": "malformed_output"}
-    ids = result["ids"]
     if (
-        not isinstance(ids, list)
-        or len(ids) > MAX_SENTENCES
-        or any(type(i) is not int or not 1 <= i <= len(options) for i in ids)
-        or len(set(ids)) != len(ids)
+        not isinstance(result, dict)
+        or set(result) != {"supported"}
+        or type(result["supported"]) is not bool
     ):
-        return {"status": "invalid_selection"}
-    if not ids:
+        return {"status": "malformed_output"}
+    if not result["supported"]:
         return {"status": "insufficient_evidence"}
 
-    steps, citations = [], []
-    for i in ids:
-        rank, excerpt = options[i - 1]
-        chunk = chunks[rank - 1]
-        steps.append(f"{excerpt} [{rank}]")
-        citations.append(
+    # Each passage contains at most two sentence groups. Preserve both the
+    # instruction and its condition, even when these are separate sentences.
+    return {
+        "status": "answered",
+        "steps": [f"{passage} [1]"],
+        "citations": [
             {
-                "source_id": chunk["source_id"],
-                "chunk_index": chunk["chunk_index"],
-                "excerpt": excerpt,
+                "source_id": best["source_id"],
+                "chunk_index": best["chunk_index"],
+                "excerpt": passage,
             }
-        )
-    return {"status": "answered", "steps": steps, "citations": citations}
+        ],
+    }
